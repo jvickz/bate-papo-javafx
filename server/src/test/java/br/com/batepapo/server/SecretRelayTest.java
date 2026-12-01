@@ -59,6 +59,21 @@ class SecretRelayTest {
         assertTrue(host.frames.isEmpty());
     }
 
+    @Test void announcesMediaOnlyWhenBothParticipantsOptIn() throws Exception {
+        var host = connect(ROOM, "host?media=1");
+        assertEquals("WAIT", host.next());
+        var guest = connect(ROOM, "guest");
+        assertEquals("READY", host.next());
+        assertEquals("READY", guest.next());
+
+        String otherRoom = ROOM.replace('0', '1');
+        var mediaHost = connect(otherRoom, "host?media=1");
+        assertEquals("WAIT", mediaHost.next());
+        var mediaGuest = connect(otherRoom, "guest?media=1");
+        assertEquals("READY.MEDIA", mediaHost.next());
+        assertEquals("READY.MEDIA", mediaGuest.next());
+    }
+
     @Test void boundsBurstSizeAndRefillsAtTheSustainedByteRate() {
         var small = new SecretRelay.FrameBudget(0);
         for (int i = 0; i < 32; i++) assertTrue(small.admit(32, 0));

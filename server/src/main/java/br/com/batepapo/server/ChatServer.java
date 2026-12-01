@@ -43,7 +43,7 @@ public final class ChatServer implements AutoCloseable {
                     files.directory = "/web";
                     files.headers = java.util.Map.of(
                             "Cache-Control", "no-cache",
-                            "Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+                            "Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
                             "Referrer-Policy", "no-referrer",
                             "X-Content-Type-Options", "nosniff");
                 });
@@ -61,6 +61,12 @@ public final class ChatServer implements AutoCloseable {
                 config.routes.get("/direct/messages/{peer}", direct::messages);
                 config.routes.post("/direct/messages/{peer}", direct::send);
                 config.routes.post("/direct/read/{peer}", direct::read);
+                config.routes.get("/direct/people/{peer}", direct::findPerson);
+                config.routes.get("/direct/friends", direct::friends);
+                config.routes.post("/direct/friends/{peer}", direct::addFriend);
+                config.routes.post("/direct/images/{peer}/{clientId}", direct::sendImage);
+                config.routes.get("/direct/images/{id}", ctx -> direct.image(ctx, false));
+                config.routes.post("/direct/images/{id}", ctx -> direct.image(ctx, true));
                 var accounts = new AccountRoutes(store, sessions, room);
                 config.routes.post("/accounts/register", ctx -> accounts.authenticate(ctx, true));
                 config.routes.post("/accounts/login", ctx -> accounts.authenticate(ctx, false));

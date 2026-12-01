@@ -22,13 +22,18 @@
     // Only static markup is used here. Account names and messages are inserted as text.
     dialog.innerHTML = `
       <header class="dm-header"><div><h2 id="dm-title">Mensagens privadas</h2>
-        <p>Conversas entre contas, com histórico salvo no servidor.</p></div>
+        <p class="dm-account-id"></p></div>
         <button class="dm-close" type="button" aria-label="Fechar mensagens privadas">Fechar</button></header>
       <div class="dm-layout">
         <aside class="dm-sidebar" aria-label="Caixa de entrada">
-          <form class="dm-open-form"><label for="dm-peer">Abrir conversa com</label>
-            <div><input id="dm-peer" placeholder="Nome de usuário" autocomplete="off" autocapitalize="none" maxlength="25" spellcheck="false" required>
-            <button type="submit">Abrir</button></div></form>
+          <form class="dm-open-form"><label for="dm-peer">Adicionar amigo</label>
+            <div><input id="dm-peer" placeholder="@usuario" autocomplete="off" autocapitalize="none" maxlength="25" spellcheck="false" required>
+            <button type="submit">Buscar</button></div></form>
+          <p class="dm-search-status" role="status"></p>
+          <div class="dm-person" hidden></div>
+          <section class="dm-friends" hidden aria-label="Amigos">
+            <h3>Amigos</h3><ul aria-label="Amigos adicionados"></ul>
+          </section>
           <p class="dm-list-status" role="status"></p>
           <ul class="dm-threads" aria-label="Conversas"></ul>
         </aside>
@@ -36,9 +41,20 @@
           <div class="dm-thread-header"><h3 id="dm-heading" tabindex="-1">Escolha uma conversa</h3>
             <button type="button" class="dm-latest" hidden>Ir às recentes</button></div>
           <button type="button" class="dm-older" hidden>Mensagens anteriores</button>
-          <ol class="dm-history" tabindex="0" aria-label="Histórico da conversa"></ol>
+          <div class="dm-feed">
+            <canvas class="conversation-scene" aria-hidden="true"></canvas>
+            <ol class="dm-history" tabindex="0" aria-label="Histórico da conversa"></ol>
+          </div>
           <p class="dm-status" role="status"></p>
           <form class="dm-compose" hidden><label for="dm-text">Mensagem privada</label>
+            <div class="dm-image-tools">
+              <button type="button" class="dm-attach">Anexar imagem</button>
+              <input type="file" class="dm-file" accept="image/png,image/jpeg" hidden>
+              <label class="dm-once-label" hidden><input type="checkbox" class="dm-once"> Visualização única</label>
+            </div>
+            <div class="dm-selected-image" hidden>
+              <span></span><button type="button" class="dm-remove-image">Remover</button>
+            </div>
             <div><textarea id="dm-text" rows="2" placeholder="Escreva uma mensagem…"></textarea>
             <button type="submit">Enviar</button></div></form>
         </section>
@@ -54,12 +70,29 @@
     const latest = find(".dm-latest");
     const composer = find(".dm-compose");
     const editor = find("#dm-text");
-    const sendButton = composer.querySelector("button");
+    const sendButton = composer.querySelector("button[type=submit]");
+    const searchForm = find(".dm-open-form");
+    const searchButton = searchForm.querySelector("button");
+    const searchStatus = find(".dm-search-status");
+    const person = find(".dm-person");
+    const friendsPanel = find(".dm-friends");
+    const friends = friendsPanel.querySelector("ul");
+    const fileInput = find(".dm-file");
+    const attach = find(".dm-attach");
+    const once = find(".dm-once");
+    const selectedImage = find(".dm-selected-image");
+    const removeImage = find(".dm-remove-image");
     const drafts = new Map();
+    const opened = new Set();
+    let viewer = null;
+    let stopScenery = null;
+    let friendNames = [];
+    let found = null, searchVersion = 0;
     let peer = "", generation = 0, page = [], browsing = false, pageBusy = false;
     let ready = false, readThrough = 0, readInFlight = false;
     let catalog = [], catalogBusy = false;
     let etag = "";
+    find(".dm-account-id").textContent = "Seu ID: @" + username;
 
     function active(version) {
       return !lifetime.signal.aborted && version === generation;
@@ -67,11 +100,12 @@
 
     async function request(path, body, headers = {}) {
       const timeout = AbortSignal.timeout(30000);
+      const file = body instanceof File;
       const response = await fetch(path, {
         method: body ? "POST" : "GET",
         mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
-        headers: { Authorization: "Bearer " + token, ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
+        headers: { Authorization: "Bearer " + token, ...(body && !file ? { "Content-Type": "application/json" } : {}), ...headers },
+        body: file ? body : body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.any([lifetime.signal, timeout])
       });
       if (response.status === 401 && !lifetime.signal.aborted) {
@@ -80,7 +114,9 @@
       }
       if (!response.ok && response.status !== 304) {
         const details = await response.json().catch(() => null);
-        throw new Error(details?.error || "Não foi possível acessar as mensagens privadas.");
+        const failure = new Error(details?.error || "Não foi possível acessar as mensagens privadas.");
+        failure.status = response.status;
+        throw failure;
       }
       return response;
     }
@@ -93,13 +129,100 @@
 
     function controls() {
       const draft = drafts.get(peer.toLowerCase());
+      const image = draft?.image;
       const count = Array.from(editor.value).length;
       composer.hidden = !ready;
-      sendButton.disabled = !ready || draft?.sending || !editor.value.trim() || count > 2000;
-      sendButton.textContent = draft?.sending ? "Enviando…" : "Enviar";
-      editor.setCustomValidity(count > 2000 ? "Use até 2.000 caracteres." : "");
-      if (count > 2000) notice.textContent = "Use até 2.000 caracteres.";
+      sendButton.disabled = !ready || !!draft?.sending || !image && (!editor.value.trim() || count > 2000);
+      sendButton.textContent = draft?.sending ? "Enviando…" : image ? "Enviar imagem" : "Enviar";
+      attach.disabled = once.disabled = removeImage.disabled = !!draft?.sending;
+      editor.disabled = !!image;
+      once.checked = image?.once || false;
+      once.closest("label").hidden = selectedImage.hidden = !image;
+      selectedImage.querySelector("span").textContent = image?.file.name || "";
+      editor.setCustomValidity(!image && count > 2000 ? "Use até 2.000 caracteres." : "");
+      if (!image && count > 2000) notice.textContent = "Use até 2.000 caracteres.";
       else if (notice.textContent === "Use até 2.000 caracteres.") notice.textContent = "";
+    }
+
+    function renderPerson() {
+      person.hidden = !found;
+      person.replaceChildren();
+      if (!found) return;
+      const name = found.username;
+      const add = node("button", "Adicionar");
+      add.type = "button";
+      const saved = friendNames.some(friend => friend.username.toLowerCase() === name.toLowerCase());
+      add.disabled = saved;
+      if (saved) add.textContent = "Adicionado";
+      add.addEventListener("click", async () => {
+        add.disabled = true;
+        try {
+          const response = await request(path("friends", name), {});
+          const friend = await response.json();
+          if (lifetime.signal.aborted) return;
+          friendNames = friendNames.filter(item => item.username !== friend.username).concat(friend);
+          renderFriends();
+          if (found?.username === name) searchStatus.textContent = "Amigo adicionado.";
+        } catch (error) {
+          if (found?.username === name) report(error, searchStatus);
+          add.disabled = false;
+        }
+      });
+      const start = node("button", "Conversar");
+      start.type = "button";
+      start.addEventListener("click", () => choose(name));
+      person.append(node("strong", "@" + name), add, start);
+    }
+
+    function renderFriends() {
+      friendsPanel.hidden = !friendNames.length;
+      const items = [...friendNames].sort((a, b) => a.username.localeCompare(b.username));
+      friends.replaceChildren(...items.map(({username: name}) => {
+        const button = node("button", "@" + name);
+        button.type = "button";
+        button.addEventListener("click", () => choose(name));
+        const li = node("li");
+        li.append(button);
+        return li;
+      }));
+      renderPerson();
+    }
+
+    async function loadFriends() {
+      try {
+        const response = await request("/direct/friends");
+        const rows = await response.json();
+        if (lifetime.signal.aborted) return;
+        const known = new Map([...rows, ...friendNames].map(row => [row.username.toLowerCase(), row]));
+        friendNames = [...known.values()];
+        renderFriends();
+      } catch (error) { report(error, searchStatus); }
+    }
+
+    async function search(event) {
+      event.preventDefault();
+      const name = recipient.value.trim().replace(/^@/, "");
+      const version = ++searchVersion;
+      found = null;
+      renderPerson();
+      if (!namePattern.test(name) || name.toLowerCase() === username.toLowerCase()) {
+        searchStatus.textContent = "Digite o ID de outra conta.";
+        return;
+      }
+      searchStatus.textContent = "Buscando…";
+      searchButton.disabled = true;
+      try {
+        const response = await request(path("people", name));
+        const match = await response.json();
+        if (version !== searchVersion || lifetime.signal.aborted) return;
+        found = match;
+        searchStatus.textContent = "";
+        renderPerson();
+      } catch (error) {
+        if (version === searchVersion) report(error, searchStatus);
+      } finally {
+        if (version === searchVersion) searchButton.disabled = false;
+      }
     }
 
     function renderThreads() {
@@ -151,6 +274,66 @@
       return history.scrollHeight - history.scrollTop - history.clientHeight < 30;
     }
 
+    function imageAction(message, mine) {
+      const {image, id} = message;
+      const consumed = image.opened || opened.has(id);
+      if (image.viewOnce && (consumed || mine)) {
+        return node("p", consumed ? "Imagem já visualizada" : message.text);
+      }
+      const button = node("button", image.viewOnce ? "Abrir imagem uma vez" : "Ver imagem", "dm-view-image");
+      button.type = "button";
+      button.dataset.imageId = String(id);
+      button.addEventListener("click", () => void viewImage(message));
+      return button;
+    }
+
+    function recordOpened(id) {
+      opened.add(id);
+      history.querySelector('[data-image-id="' + id + '"]')?.replaceWith(node("p", "Imagem já visualizada"));
+    }
+
+    async function viewImage({id, image}) {
+      if (viewer) return;
+      const version = generation;
+      const modal = node("dialog", undefined, "dm-image-viewer");
+      viewer = modal;
+      const title = node("h3", image.viewOnce ? "Imagem de visualização única" : "Imagem");
+      title.id = "dm-image-title";
+      modal.setAttribute("aria-labelledby", title.id);
+      const done = node("button", "Fechar imagem");
+      done.type = "button";
+      const status = node("p", "Abrindo imagem…");
+      status.setAttribute("role", "status");
+      const toolbar = node("div");
+      toolbar.append(title, done);
+      modal.append(toolbar, status);
+      let url = null;
+      done.addEventListener("click", () => modal.close());
+      modal.addEventListener("close", () => {
+        if (url) URL.revokeObjectURL(url);
+        modal.remove();
+        if (viewer === modal) viewer = null;
+      }, {once: true});
+      dialog.append(modal);
+      modal.showModal();
+      try {
+        const response = await request(path("images", id), image.viewOnce ? {} : null);
+        if (image.viewOnce) recordOpened(id);
+        const data = await response.blob();
+        if (!active(version) || !modal.open) return;
+        const preview = node("img");
+        preview.alt = "Imagem enviada na conversa";
+        url = URL.createObjectURL(data);
+        preview.addEventListener("error", () => { status.textContent = "Não foi possível exibir a imagem."; }, {once: true});
+        preview.src = url;
+        status.textContent = "";
+        modal.append(preview);
+      } catch (error) {
+        if (image.viewOnce && error.status === 410) recordOpened(id);
+        if (modal.open) report(error, status);
+      }
+    }
+
     async function markRead() {
       const version = generation;
       const through = page.at(-1)?.id;
@@ -179,7 +362,7 @@
       older.disabled = latest.disabled = true;
       try {
         const query = previous ? "?before=" + page[0].id : "";
-        const response = await request(path("messages") + query);
+        const response = await request(path("messages") + query, null, {"X-Wavecove-Direct-Images": "1"});
         const rows = await response.json();
         if (!active(version)) return;
         ready = true;
@@ -196,7 +379,7 @@
           const stamp = node("time", timeFormat.format(new Date(m.time)));
           stamp.dateTime = m.time;
           meta.append(node("strong", mine ? "Você" : "@" + m.sender), stamp);
-          line.append(meta, node("p", m.text));
+          line.append(meta, m.image ? imageAction(m, mine) : node("p", m.text));
           fragment.append(line);
         }
         history.replaceChildren(fragment);
@@ -231,6 +414,11 @@
       pageBusy = ready = browsing = readInFlight = false;
       readThrough = 0;
       recipient.value = "";
+      ++searchVersion;
+      searchButton.disabled = false;
+      found = null;
+      searchStatus.textContent = "";
+      renderPerson();
       history.replaceChildren();
       heading.textContent = "@" + name;
       notice.textContent = "Carregando conversa…";
@@ -250,22 +438,58 @@
       controls();
     });
 
+    attach.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      fileInput.value = "";
+      if (!file || !ready) return;
+      const mime = /\.png$/i.test(file.name) ? "image/png" : /\.jpe?g$/i.test(file.name) ? "image/jpeg" : "";
+      if (!mime || file.size === 0 || file.size > 5_000_000) {
+        notice.textContent = "Escolha uma imagem JPG ou PNG de até 5 MB.";
+        return;
+      }
+      const key = peer.toLowerCase();
+      const draft = drafts.get(key) || {text: editor.value};
+      draft.image = {file, mime, once: false, id: crypto.randomUUID()};
+      drafts.set(key, draft);
+      notice.textContent = "";
+      controls();
+    });
+    once.addEventListener("change", () => {
+      const image = drafts.get(peer.toLowerCase())?.image;
+      if (image) { image.once = once.checked; image.id = crypto.randomUUID(); }
+    });
+    removeImage.addEventListener("click", () => {
+      delete drafts.get(peer.toLowerCase()).image;
+      controls();
+      editor.focus();
+    });
+
     composer.addEventListener("submit", async event => {
       event.preventDefault();
       if (sendButton.disabled) return;
       const destination = peer;
       const key = peer.toLowerCase();
       const draft = drafts.get(key);
+      const image = draft.image;
       const body = editor.value;
       // Keep the same id after an ambiguous response, so retrying cannot duplicate a saved message.
-      if (draft.lastText !== body) { draft.lastText = body; draft.id = crypto.randomUUID(); }
+      if (!image && draft.lastText !== body) { draft.lastText = body; draft.id = crypto.randomUUID(); }
       draft.sending = true;
       controls();
       try {
-        await request(path("messages", destination), { clientId: draft.id, text: body });
+        if (image) {
+          await request(path("images", destination) + "/" + image.id + "?once=" + image.once,
+            image.file, {"Content-Type": image.mime});
+        } else {
+          await request(path("messages", destination), { clientId: draft.id, text: body });
+        }
         if (lifetime.signal.aborted) return;
-        if (draft.text === body) draft.text = "";
-        draft.lastText = draft.id = undefined;
+        if (image) delete draft.image;
+        else {
+          if (draft.text === body) draft.text = "";
+          draft.lastText = draft.id = undefined;
+        }
         if (key === peer.toLowerCase()) {
           editor.value = draft.text;
           await loadPage(false);
@@ -285,7 +509,14 @@
         if (!sendButton.disabled) composer.requestSubmit();
       }
     });
-    find(".dm-open-form").addEventListener("submit", event => { event.preventDefault(); choose(recipient.value); });
+    searchForm.addEventListener("submit", search);
+    recipient.addEventListener("input", () => {
+      ++searchVersion;
+      searchButton.disabled = false;
+      found = null;
+      searchStatus.textContent = "";
+      renderPerson();
+    });
     list.addEventListener("click", event => {
       const button = event.target.closest("button");
       if (button) choose(button.dataset.peer);
@@ -301,9 +532,11 @@
     function close() {
       if (lifetime.signal.aborted) return;
       lifetime.abort();
+      stopScenery?.();
       clearInterval(poll);
       token = "";
       drafts.clear();
+      if (viewer?.open) viewer.close();
       if (dialog.open) dialog.close();
       dialog.remove();
       dispose = null;
@@ -313,8 +546,10 @@
     dialog.addEventListener("close", close);
     document.body.append(dialog);
     dialog.showModal();
+    stopScenery = window.WavecoveConversationScene?.mount(find(".conversation-scene"), dialog, "cave");
     recipient.focus();
     void refreshCatalog();
+    void loadFriends();
   }
 
   window.WavecoveDirect = Object.freeze({ open, close: () => dispose?.() });

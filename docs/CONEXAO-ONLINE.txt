@@ -1,21 +1,29 @@
-WAVECOVE 1.8 — CONEXÃO PELA INTERNET
+WAVECOVE 1.11 — CONEXÃO PELA INTERNET
 
-Instale Wavecove-1.8.0.msi nos dois computadores Windows x64.
-Ou extraia Wavecove-Windows-x64.zip inteiro e abra Wavecove.exe.
+Em cada computador Windows x64, extraia Wavecove-Windows-x64.zip inteiro
+e clique duas vezes em Abrir Wavecove.cmd dentro da pasta extraída.
 Java já está incluído.
 
 1. No primeiro acesso, selecione Criar conta, escolha um usuário e uma senha.
    Nos próximos acessos, use Entrar. O usuário fica reservado para a conta.
 
-2. A outra pessoa deve instalar a versão 1.8 e criar uma conta própria.
-   Em Convidar pessoa, copie o convite e envie o endereço e o canal.
+2. No canal onde quer conversar, clique em Convidar pessoa. Envie o texto
+   copiado junto com o ZIP do aplicativo. A outra pessoa copia o convite,
+   usa Colar convite na tela de entrada e confere o servidor e o canal.
+   Ao entrar ou criar sua própria conta, ela vai direto para o canal.
    O endereço padrão é https://bate-papo-java.onrender.com. Para outro
    endereço, abra Configurações do servidor. Cada pessoa guarda sua senha.
 
-3. Entrem no mesmo canal e procurem os dois nomes na lista de participantes.
+3. Procurem os dois nomes na lista de participantes do mesmo canal.
+   Os canais são públicos para as contas do servidor.
    Testem com uma mensagem em cada sentido, uma foto e uma chamada.
    A conexão gratuita do Render pode demorar cerca de um minuto para acordar.
    Verificar servidor consulta /health; Entrar verifica a conta e abre o chat.
+
+Para conversar em particular, abra Conversas privadas, digite o nome da
+outra conta e clique em Abrir. O servidor guarda a mensagem para a próxima
+entrada do destinatário, mesmo se ele estiver offline ou em outro canal.
+Esse recurso exige um servidor que ofereça conversas privadas.
 
 Se o nome já foi cadastrado, entre usando a senha original ou cadastre um
 nome diferente. Se o app pedir código da sala, confira a versão instalada.
@@ -24,7 +32,7 @@ OUTRA JANELA permite testar com duas sessões neste computador.
 Esse teste não substitui a conversa entre os dois computadores em redes distintas.
 Enter envia; Shift+Enter quebra a linha.
 
-Conversa e recuperação de texto:
+Conversa e recuperação de texto nos canais públicos
   O histórico e o rascunho de cada canal ficam separados durante a sessão,
   somente na memória: até 500 itens por canal, em no máximo 20 canais.
   Trocar de canal preserva esses dados. Sair da sala ou fechar apaga tudo.

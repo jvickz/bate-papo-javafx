@@ -2,7 +2,7 @@
 
 O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Escolha um canal na lateral ou use **Criar canal**. A lista de participantes mostra quem está naquele canal. No celular, toque em **Canais de texto** ou **Participantes** para abrir a lista correspondente. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
 
-Em **Privadas**, digite o usuário da outra conta e abra a conversa. O destinatário pode ler depois de entrar. As chamadas de voz, os anexos e o compartilhamento de tela ficam disponíveis pelo aplicativo para Windows.
+Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Chamadas de voz, anexos em canais e compartilhamento de tela ficam disponíveis pelo aplicativo para Windows.
 
 ## Sala da Cachoeira sem conta
 
@@ -10,6 +10,7 @@ Em **Privadas**, digite o usuário da outra conta e abra a conversa. O destinat�
 2. Se criou a sala no navegador, copie o link para convidar outra pessoa pelo navegador ou o código para convidá-la pelo aplicativo. Se criou a sala no Windows, copie o código. Envie o convite por um canal de confiança. Quem o receber pode ocupar a segunda vaga.
 3. No navegador, abra o link e confirme a entrada ou escolha a opção de entrar com um convite e cole o código. O mesmo código funciona no Wavecove para Windows 1.13, em **Sala anônima → Entrar com convite**. Os dois clientes devem usar o mesmo servidor.
 4. Após a conexão, as mensagens passam por um túnel TLS 1.3 entre os participantes. O segredo do convite fica nos dispositivos. No link ele segue no fragmento, depois de `#`. A saída de um participante encerra a sala para ambos. A hospedagem pode observar IPs e horários de conexão.
+5. Com os clientes e o servidor atualizados, use o botão de anexo para enviar JPG ou PNG de até 5 MB e 8 megapixels ou MP4 de até 15 MB pelo mesmo túnel. O navegador exibe as imagens e reproduz os vídeos durante a sessão.
 
 ## Executar em desenvolvimento
 

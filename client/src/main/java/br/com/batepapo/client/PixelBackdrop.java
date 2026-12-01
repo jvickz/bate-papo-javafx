@@ -5,48 +5,49 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
 
 import java.util.Map;
-import java.util.Random;
 
-/** Decorative night seascape drawn on a fixed pixel grid. All calls belong to the JavaFX thread. */
+/** Decorative scenery drawn on a pixel grid. All calls belong to the JavaFX thread. */
 final class PixelBackdrop extends Region implements AutoCloseable {
-    enum View { LOGIN, REGISTER, CHAT }
+    enum View { LOGIN, REGISTER, CHAT, DIRECT }
     private View view = View.LOGIN;
     private final HarborBackdrop harbor = new HarborBackdrop();
-    private static final int PIXEL = 4;
+    private final CaveBackdrop cave = new CaveBackdrop();
+    private static final int PIXEL = 2;
     private static final long FRAME_INTERVAL = 50_000_000L;
 
-    private static final Color[] SKY = {
-            Color.web("#0b1424"), Color.web("#0b172b"), Color.web("#0c1b32"),
-            Color.web("#0e2039"), Color.web("#102640"), Color.web("#142a43"),
-            Color.web("#17324a"), Color.web("#1b3a51")
+    private static final LinearGradient SKY = new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
+            new Stop(0, Color.web("#0a1423")), new Stop(.65, Color.web("#112130")),
+            new Stop(1, Color.web("#1d3742")));
+    private static final LinearGradient SEA = new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
+            new Stop(0, Color.web("#17313d")), new Stop(1, Color.web("#0e222e")));
+    private static final Color STAR = Color.web("#405560");
+    private static final Color BRIGHT_STAR = Color.web("#657e82");
+    private static final Color MOON = Color.web("#98afac");
+    private static final Color OUTER_MOONLIGHT = Color.web("#1b2d37");
+    private static final Color INNER_MOONLIGHT = Color.web("#243942");
+    private static final Color CLOUD = Color.web("#182b38");
+    private static final Color LOW_CLOUD = Color.web("#203540");
+    private static final Color LAND = Color.web("#142934");
+    private static final Color FAR_LAND = Color.web("#203944");
+    private static final Color HORIZON = Color.web("#213b46");
+    private static final Color RIPPLE = Color.web("#1c3945");
+    private static final Color DARK_RIPPLE = Color.web("#10232b");
+    private static final Color REFLECTION = Color.web("#35535b");
+    private static final Color WAKE = Color.web("#34535a");
+    private static final Color LANTERN_REFLECTION = Color.web("#b29775");
+    // Start and length of the lit pixels in each row of the crescent.
+    private static final int[][] CRESCENT = {
+            {-1, 1}, {-3, 2}, {-4, 2}, {-4, 2}, {-5, 3},
+            {-5, 3}, {-4, 4}, {-4, 5}, {-3, 7}, {-2, 6}, {0, 3}
     };
-    private static final Color[] SEA = {
-            Color.web("#15394d"), Color.web("#123345"), Color.web("#102e41"),
-            Color.web("#0e293c"), Color.web("#0b2538"), Color.web("#0b2132"),
-            Color.web("#0a1d2f"), Color.web("#0a192a")
-    };
-    private static final Color[] WAVES = {
-            Color.web("#194255"), Color.web("#1c5161"), Color.web("#226778"),
-            Color.web("#2d808b"), Color.web("#3d9d9e")
-    };
-    private static final Color[] REFLECTION = {
-            Color.web("#245569"), Color.web("#32717c"), Color.web("#43838a")
-    };
-    private static final Color STAR = Color.web("#70849c");
-    private static final Color STAR_LIGHT = Color.web("#c3d6d7");
-    private static final Color HALO_OUTER = Color.rgb(78, 139, 151, 0.09);
-    private static final Color HALO_INNER = Color.rgb(109, 182, 189, 0.12);
-    private static final Color MOON_EDGE = Color.web("#9bbbbd");
-    private static final Color MOON = Color.web("#e0e6d4");
-    private static final Color MOON_CRATER = Color.web("#bdcfc9");
-    private static final Color CLOUD = Color.web("#263b54");
-    private static final Color CLOUD_SHADOW = Color.web("#20354e");
-    private static final Color HORIZON = Color.web("#315b6c");
-    private static final Color WAKE_SHADOW = Color.web("#103040");
-    private static final Color WAKE = Color.web("#346f78");
-    private static final Color LANTERN_REFLECTION = Color.web("#ffc37a");
+    private static final int[] DISTANT_HEADLAND = {8, 13, 11, 8, 9, 6, 7, 4, 5, 2};
+    private static final int[] NEAR_HEADLAND = {9, 12, 12, 7, 8, 5, 4, 4, 2, 1};
+    private static final int[] EAST_HEADLAND = {6, 9, 8, 5, 3, 5, 3, 2, 1, 1};
 
     private static final Map<Character, Color> BOAT_PALETTE = Map.ofEntries(
             Map.entry('a', Color.web("#edb66c")),
@@ -104,10 +105,6 @@ final class PixelBackdrop extends Region implements AutoCloseable {
             ..........hhhhhhhhhhhhhhhhhhhhhhh
             .............hhhhhhhhhhhhhhhh
             """.lines().toArray(String[]::new);
-
-    private record Ripple(double x, double depth, int length, int shade, double phase) {}
-
-    private static final Ripple[] RIPPLES = createRipples();
 
     private final Canvas canvas = new Canvas();
     private boolean active;
@@ -201,108 +198,104 @@ final class PixelBackdrop extends Region implements AutoCloseable {
         if (width <= 0 || height <= 0) return;
 
         var g = canvas.getGraphicsContext2D();
+        if (view == View.DIRECT) {
+            cave.draw(g, width, height, phase);
+            return;
+        }
         if (view != View.CHAT) {
             harbor.draw(g, width, height, phase, view == View.REGISTER);
             return;
         }
-        double horizon = snap(height * 0.43, PIXEL);
-        double moonX = snap(width * 0.72, PIXEL);
-        drawBands(g, SKY, width, 0, horizon);
-        drawSky(g, width, horizon, moonX, snap(height * 0.235, PIXEL));
-        drawBands(g, SEA, width, horizon, Math.ceil(height));
+        double horizon = snap(height * 0.66, PIXEL);
+        double moonX = snap(width * 0.76, PIXEL);
+        g.setFill(SKY);
+        g.fillRect(0, 0, width, horizon);
+        drawSky(g, width, horizon, moonX);
+        g.setFill(SEA);
+        g.fillRect(0, horizon, width, height - horizon);
         drawWater(g, width, height, horizon, moonX);
         drawSailboat(g, width, height);
     }
 
-    private static void drawBands(GraphicsContext g, Color[] colors, double width, double from, double to) {
-        double top = from;
-        for (int i = 0; i < colors.length; i++) {
-            double fraction = (i + 1.0) / colors.length;
-            double bottom = i == colors.length - 1 ? to : snap(from + (to - from) * fraction, PIXEL);
-            block(g, colors[i], 0, top, width, bottom - top);
-            top = bottom;
-        }
-    }
-
-    private static void drawSky(GraphicsContext g, double width, double horizon, double moonX, double moonY) {
-        for (int i = 0; i < 64; i++) {
+    private static void drawSky(GraphicsContext g, double width, double horizon, double moonX) {
+        for (int i = 0; i < 15; i++) {
             double x = snap(((i * 0.61803398875 + 0.13) % 1.0) * width, PIXEL);
-            double y = snap(((i * 0.37157008664 + 0.19) % 1.0) * horizon * 0.92, PIXEL);
-            if (i % 13 == 0) {
-                block(g, STAR, x - PIXEL, y, PIXEL * 3, PIXEL);
-                block(g, STAR, x, y - PIXEL, PIXEL, PIXEL * 3);
-                block(g, STAR_LIGHT, x, y, PIXEL, PIXEL);
-            } else {
-                int size = i % 5 == 0 ? PIXEL : PIXEL / 2;
-                block(g, STAR, x, y, size, size);
+            double y = snap(((i * 0.37157008664 + 0.19) % 1.0) * horizon * 0.86, PIXEL);
+            block(g, i % 5 == 0 ? BRIGHT_STAR : STAR, x, y, PIXEL, PIXEL);
+            if (i % 5 == 0) {
+                block(g, STAR, x - PIXEL, y, PIXEL, PIXEL);
+                block(g, STAR, x, y - PIXEL, PIXEL, PIXEL);
             }
         }
-        disc(g, HALO_OUTER, moonX, moonY, 14);
-        disc(g, HALO_INNER, moonX, moonY, 11);
-        disc(g, MOON_EDGE, moonX, moonY, 8);
-        disc(g, MOON, moonX - PIXEL, moonY - PIXEL, 7);
-        block(g, MOON_CRATER, moonX - 20, moonY - 12, 12, 8);
-        block(g, MOON_CRATER, moonX - 16, moonY - 16, 8, 4);
-        block(g, MOON_CRATER, moonX + 8, moonY + 4, 12, 8);
-        block(g, MOON_CRATER, moonX - 8, moonY + 12, 8, 4);
-
-        drawCloud(g, snap(width * 0.31, PIXEL), horizon - 36, 32);
-        drawCloud(g, snap(width * 0.58, PIXEL), horizon - 20, 25);
-        drawCloud(g, snap(width * 0.84, PIXEL), horizon - 44, 23);
-    }
-
-    private static void disc(GraphicsContext g, Color color, double x, double y, int radius) {
-        for (int row = -radius; row <= radius; row++) {
-            int halfWidth = (int) Math.sqrt(radius * radius - row * row);
-            block(g, color, x - halfWidth * PIXEL, y + row * PIXEL, (2 * halfWidth + 1) * PIXEL, PIXEL);
+        for (int i = 0; i < 12; i++) {
+            double x = snap(((i * .618 + .045) % 1) * width, PIXEL);
+            double y = snap(horizon * (.29 + i * .061), PIXEL);
+            double length = snap(width * (.035 + i % 4 * .025), PIXEL);
+            block(g, i < 7 ? CLOUD : LOW_CLOUD, x, y, length, PIXEL);
+            block(g, CLOUD, x + length / 4, y + PIXEL, length, PIXEL);
         }
+
+        double moonY = snap(horizon * 0.64, PIXEL);
+        for (int row = -8; row <= 8; row++) {
+            int outer = (int) Math.sqrt(64 - row * row);
+            block(g, OUTER_MOONLIGHT, moonX - outer * PIXEL, moonY + row * PIXEL,
+                    (2 * outer + 1) * PIXEL, PIXEL);
+            if (Math.abs(row) <= 6) {
+                int inner = (int) Math.sqrt(36 - row * row);
+                block(g, INNER_MOONLIGHT, moonX - inner * PIXEL, moonY + row * PIXEL,
+                        (2 * inner + 1) * PIXEL, PIXEL);
+            }
+        }
+        for (int row = 0; row < CRESCENT.length; row++) {
+            int[] lit = CRESCENT[row];
+            block(g, MOON, moonX + lit[0] * PIXEL, moonY + (row - 5) * PIXEL, lit[1] * PIXEL, PIXEL);
+        }
+        drawHeadland(g, width, horizon, false, FAR_LAND, DISTANT_HEADLAND);
+        drawHeadland(g, width * .72, horizon, false, LAND, NEAR_HEADLAND);
+        drawHeadland(g, width, horizon, true, FAR_LAND, EAST_HEADLAND);
     }
 
-    private static void drawCloud(GraphicsContext g, double x, double y, int length) {
-        block(g, CLOUD_SHADOW, x, y, length * PIXEL, PIXEL);
-        block(g, CLOUD, x + 12, y - 4, (length - 8) * PIXEL, PIXEL);
-        block(g, CLOUD, x + 28, y - 8, (length - 18) * PIXEL, PIXEL);
-        block(g, CLOUD_SHADOW, x - 20, y + 4, (length - 9) * PIXEL, PIXEL);
-        block(g, CLOUD_SHADOW, x + length * PIXEL + 8, y + 4, 20, PIXEL);
+    private static void drawHeadland(GraphicsContext g, double width, double horizon, boolean right,
+                                     Color color, int[] heights) {
+        double span = snap(width * .021, PIXEL);
+        for (int i = 0; i < heights.length; i++) {
+            double height = Math.max(PIXEL, snap(heights[i] * horizon / 140, PIXEL));
+            double x = right ? width - (i + 1) * span : i * span;
+            block(g, color, x, horizon - height, span, height);
+        }
     }
 
     private void drawWater(GraphicsContext g, double width, double height, double horizon, double moonX) {
-        block(g, HORIZON, 0, horizon, width, 2);
-
-        for (Ripple ripple : RIPPLES) {
-            double depth = ripple.depth();
-            double x = snap(ripple.x() * width + Math.sin(phase * 0.60 + ripple.phase()) * (8 + depth * 18), PIXEL);
-            double y = snap(horizon + PIXEL + depth * (height - horizon - PIXEL), PIXEL);
-            double length = (ripple.length() + Math.floor(depth * 13)) * PIXEL;
-            block(g, WAVES[ripple.shade()], x, y, length, depth > 0.4 ? PIXEL : PIXEL / 2);
-            if (ripple.shade() >= 3) {
-                block(g, WAVES[ripple.shade() - 1], x - 12, y + PIXEL, length * 0.5, PIXEL / 2);
-            }
+        block(g, HORIZON, 0, horizon, width, PIXEL);
+        for (int i = 0; i < 40; i++) {
+            double depth = (i * .417 + .06) % 1.0;
+            double drift = (2 + depth * 9) * Math.sin(phase * .35 + i);
+            double x = snap(((i * .618 + .12) % 1.0) * width + drift, PIXEL);
+            double y = snap(horizon + depth * (height - horizon), PIXEL);
+            double length = snap(4 + depth * (14 + 4 * (i % 7)), PIXEL);
+            block(g, RIPPLE, x, y, length, PIXEL);
+            if (i % 6 == 0) block(g, DARK_RIPPLE, x + PIXEL * 2, y + PIXEL, length * 1.5, PIXEL);
         }
-
-        for (int i = 0; i < 23; i++) {
-            double depth = i / 23.0;
-            double y = snap(horizon + 8 + (height - horizon - 8) * depth, PIXEL);
-            double length = (4 + (i * 11) % 9 + i / 3) * PIXEL;
-            double offset = Math.sin(i * 2.18 + phase * 0.72) * (9 + depth * 42);
+        for (int i = 0; i < 12; i++) {
+            double y = snap(horizon + (i + 1) * (height - horizon) * .043, PIXEL);
+            double length = snap(3 + (i % 6) * 3 + i, PIXEL);
+            double offset = Math.sin(i * 2.18 + phase * .4) * (3 + i);
             double x = snap(moonX - length / 2 + offset, PIXEL);
-            block(g, REFLECTION[i % REFLECTION.length], x, y, length, PIXEL);
-            if (i % 3 == 0) block(g, REFLECTION[0], x + length + 12, y + PIXEL, (5 + i % 4) * PIXEL, PIXEL / 2);
+            block(g, i % 3 == 0 ? HORIZON : REFLECTION, x, y, length, PIXEL);
+            if (i % 4 == 0) block(g, RIPPLE, x - 10 - i, y, Math.max(PIXEL, length / 2), PIXEL);
         }
     }
 
     private void drawSailboat(GraphicsContext g, double width, double height) {
-        int scale = Math.max(3, Math.min(7, (int) Math.round(Math.min(width / 216, height / 150))));
-        double boatX = snap(width * 0.812 - scale * 22 + Math.sin(phase * 0.28) * 7, scale);
-        double waterline = snap(height * 0.685, scale);
-        double hullY = waterline + Math.round(Math.sin(phase * 0.9) * 2) * scale;
+        int scale = Math.clamp((int) Math.round(Math.min(width / 350, height / 230)), 1, 3);
+        double boatX = snap(width * 0.86 - scale * 22 + Math.sin(phase * 0.22) * 2, scale);
+        double waterline = snap(height * 0.87, scale);
+        double hullY = waterline + Math.round(Math.sin(phase * 0.6)) * scale;
         double boatY = hullY - (SAILBOAT.length - 1) * scale;
 
-        block(g, WAKE_SHADOW, boatX - 10 * scale, waterline + scale, 65 * scale, 2 * scale);
-        block(g, WAKE, boatX - 7 * scale, waterline, 17 * scale, scale);
-        block(g, WAKE, boatX + 40 * scale, waterline + scale, 11 * scale, scale);
-        block(g, REFLECTION[0], boatX - 3 * scale, waterline + 3 * scale, 23 * scale, scale);
-        block(g, REFLECTION[1], boatX + 26 * scale, waterline + 4 * scale, 21 * scale, scale);
+        block(g, WAKE, boatX - 3 * scale, waterline, 11 * scale, 1);
+        block(g, WAKE, boatX + 37 * scale, waterline + scale, 10 * scale, 1);
+        g.setGlobalAlpha(0.58);
         for (int row = 0; row < SAILBOAT.length; row++) {
             String pixels = SAILBOAT[row];
             for (int start = 0; start < pixels.length();) {
@@ -317,22 +310,10 @@ final class PixelBackdrop extends Region implements AutoCloseable {
             }
         }
 
-        g.setGlobalAlpha(0.52 + 0.17 * signal);
-        block(g, LANTERN_REFLECTION, boatX + 18 * scale, waterline + 6 * scale, 11 * scale, scale);
-        block(g, LANTERN_REFLECTION, boatX + 23 * scale, waterline + 8 * scale, 6 * scale, scale);
-        block(g, LANTERN_REFLECTION, boatX + 25 * scale, waterline + 10 * scale, 3 * scale, scale);
+        g.setGlobalAlpha(0.40 + 0.12 * signal);
+        block(g, LANTERN_REFLECTION, boatX + 18 * scale, waterline + 3 * scale, 7 * scale, 1);
+        block(g, LANTERN_REFLECTION, boatX + 21 * scale, waterline + 5 * scale, 3 * scale, 1);
         g.setGlobalAlpha(1);
-    }
-
-    private static Ripple[] createRipples() {
-        var random = new Random(117);
-        var ripples = new Ripple[128];
-        for (int i = 0; i < ripples.length; i++) {
-            double x = 1.06 * random.nextDouble() - 0.06;
-            double depth = random.nextDouble();
-            ripples[i] = new Ripple(x, depth * depth, 2 + random.nextInt(13), random.nextInt(WAVES.length), random.nextDouble() * Math.PI * 2);
-        }
-        return ripples;
     }
 
     private static double snap(double coordinate, int grid) {

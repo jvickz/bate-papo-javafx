@@ -104,7 +104,8 @@
       session = {name: data.username, token: data.token};
       password.value = "";
       showPassword(false);
-      el("self-name").textContent = session.name;
+      el("self-name").textContent = "@" + session.name;
+      el("self-name").title = "Seu ID do Wavecove";
       el("self-initial").textContent = session.name[0].toUpperCase();
       el("auth-view").hidden = true;
       el("chat-view").hidden = false;
@@ -421,14 +422,16 @@
   }
   el("password-toggle").addEventListener("click", () => showPassword(password.type === "password"));
   el("logout-button").addEventListener("click", () => resetAccount());
-  el("open-dms").addEventListener("click", () => {
+  function openDirect() {
     const owner = session;
     if (!owner) return;
     window.WavecoveDirect.open({
       username: owner.name, token: owner.token,
       onExpired: () => { if (owner === session) resetAccount("Sua sessão expirou. Entre novamente."); }
     });
-  });
+  }
+  el("open-dms").addEventListener("click", openDirect);
+  el("add-friend").addEventListener("click", openDirect);
   el("retry-button").addEventListener("click", connect);
   el("channels").addEventListener("click", event => {
     const button = event.target.closest("button[data-channel]");

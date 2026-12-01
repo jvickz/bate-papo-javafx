@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/room.css">
   <script defer src="/direct.js"></script>
   <script defer src="/harbor.js"></script>
+  <script defer src="/cave-scene.js"></script>
+  <script defer src="/conversation-scene.js"></script>
   <script defer src="/room.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -69,6 +71,7 @@
         <span id="connection-status" data-state="connecting" role="status">Conectando…</span>
         <button type="button" id="retry-button" class="quiet-button" hidden>Reconectar</button>
         <button type="button" id="open-dms" class="quiet-button dm-launch" aria-label="Mensagens privadas" title="Mensagens privadas"><span class="chat-icon" aria-hidden="true"></span><span class="dm-word">Privadas</span></button>
+        <button type="button" id="add-friend" class="quiet-button">Adicionar amigo</button>
         <div class="profile"><span id="self-initial" class="profile-initial" aria-hidden="true"></span><span id="self-name"></span></div>
         <button type="button" id="logout-button" class="quiet-button">Sair</button>
       </div>
@@ -99,6 +102,7 @@
           </div>
         </header>
         <div class="feed">
+          <canvas id="conversation-scene" class="conversation-scene" aria-hidden="true"></canvas>
           <div class="empty-chat" id="empty-chat">
             <span class="empty-icon" aria-hidden="true">#</span>
             <h2>Conversa do canal</h2>

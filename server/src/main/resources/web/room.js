@@ -3,6 +3,8 @@
 
   const INVITE = /^WC1\.([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/;
   const clock = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit"});
+  const mediaChunkSize = 8000;
+  const mediaHistoryBytes = 32_000_000;
   const secure = location.protocol === "https:" || (location.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname));
   let currentWindow = null;
@@ -88,9 +90,13 @@
         </div>
         <form id="room-compose" method="dialog" hidden>
           <label class="sr-only" for="room-text">Mensagem privada</label>
-          <div class="room-write"><textarea id="room-text" rows="2" placeholder="Escreva uma mensagem privada…" aria-describedby="room-count"></textarea>
+          <input id="room-file" type="file" accept=".jpg,.jpeg,.png,.mp4" hidden>
+          <div class="room-write"><button type="button" id="room-attach" class="room-secondary" aria-label="Anexar foto ou vídeo"
+            title="Anexar foto JPG/PNG (5 MB) ou vídeo MP4 (15 MB)">Anexar</button>
+          <textarea id="room-text" rows="2" placeholder="Escreva uma mensagem privada…" aria-describedby="room-count"></textarea>
           <button type="submit" id="room-send" class="room-primary">Enviar</button></div>
           <div class="room-compose-meta"><span>Enter envia · Shift + Enter quebra a linha</span><span id="room-count"></span></div>
+          <p id="room-media-status" role="status"></p>
         </form>
         <footer class="room-foot"><div><strong id="room-policy">Sessão temporária</strong>
           <span>O servidor pode ver seu IP e os horários da conexão.</span>
@@ -102,6 +108,8 @@
     const card = dialog.querySelector(".room-card");
     const feed = get("messages");
     const editor = get("text");
+    const mediaRows = new Map();
+    let retainedBytes = 0;
     let active = null;
     const reach = {
       lobby: ["Sem conta", "Conversa privada", "Crie uma sala para duas pessoas com criptografia de ponta a ponta."],
@@ -141,14 +149,18 @@
       if (previous) {
         clearTimeout(previous.timer);
         previous.key.fill(0);
+        previous.outgoingMedia?.fill(0);
+        previous.outgoingMedia = null;
         previous.engine?.close();
         previous.engine = null;
         const ws = previous.socket;
         if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
       }
-      get("invite").value = get("manual-copy").value = editor.value = "";
+      get("invite").value = get("manual-copy").value = get("file").value = editor.value = "";
       get("manual-label").hidden = get("manual-copy").hidden = true;
       get("count").textContent = "";
+      get("media-status").textContent = "";
+      for (const row of mediaRows.keys()) removeLine(row);
       feed.replaceChildren();
     }
 
@@ -165,8 +177,10 @@
     }
 
     function sendOutput(s) {
-      if (active !== s || s.socket.readyState !== WebSocket.OPEN || s.socket.bufferedAmount > 65536) throw new Error("socket");
+      if (active !== s || s.socket.readyState !== WebSocket.OPEN) throw new Error("socket");
       const data = s.engine.takeOutput();
+      if (!data.length) return;
+      if (s.socket.bufferedAmount > 65536) throw new Error("socket");
       // A WebSocket envelope (including base64) is capped at 16 KiB.
       const parts = Math.ceil(data.length / 12280);
       for (let i = 0; i < parts; i++) {
@@ -176,7 +190,54 @@
       }
     }
 
-    function addLine(text, own) {
+    function removeLine(row) {
+      const media = mediaRows.get(row);
+      if (media) {
+        media.player.removeAttribute("src");
+        if (media.player.tagName === "VIDEO") media.player.load();
+        URL.revokeObjectURL(media.url);
+        retainedBytes -= media.size;
+        mediaRows.delete(row);
+      }
+      row.remove();
+    }
+
+    function showMedia(row, name, mime, data) {
+      const size = data.byteLength ?? data.size;
+      while (retainedBytes + size > mediaHistoryBytes) removeLine(mediaRows.keys().next().value);
+      const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], {type: mime}));
+      const photo = mime.startsWith("image/");
+      const player = document.createElement(photo ? "img" : "video");
+      if (photo) {
+        player.alt = "Foto " + name;
+        player.loading = "lazy";
+      } else {
+        player.controls = true;
+        player.playsInline = true;
+        player.preload = "metadata";
+        player.setAttribute("aria-label", "Vídeo " + name);
+      }
+      const playbackNotice = document.createElement("small");
+      playbackNotice.hidden = true;
+      playbackNotice.textContent = photo ? "Não foi possível exibir a foto neste navegador."
+        : "Não foi possível reproduzir o vídeo neste navegador.";
+      player.addEventListener("error", () => {
+        player.hidden = true;
+        playbackNotice.hidden = false;
+      });
+      player.className = "room-media";
+      player.src = url;
+      const save = document.createElement("a");
+      save.className = "room-media-save";
+      save.href = url;
+      save.download = name;
+      save.textContent = photo ? "Salvar foto" : "Salvar vídeo";
+      mediaRows.set(row, {size, url, player});
+      retainedBytes += size;
+      return [player, playbackNotice, save];
+    }
+
+    function addLine(message, own) {
       const follow = own || feed.scrollHeight - feed.clientHeight - feed.scrollTop < 48;
       const row = document.createElement("li");
       row.className = own ? "room-line room-own" : "room-line";
@@ -188,10 +249,11 @@
       stamp.textContent = clock.format(now);
       meta.append(own ? "Você · " : "Visitante · ", stamp);
       const body = document.createElement("p");
-      body.textContent = text;
+      body.textContent = typeof message === "string" ? message : message.name;
       bubble.append(meta, body);
+      if (typeof message !== "string") bubble.append(...showMedia(row, message.name, message.mime, message.data));
       row.append(bubble);
-      if (feed.children.length >= 500) feed.firstElementChild.remove();
+      if (feed.children.length >= 500) removeLine(feed.firstElementChild);
       feed.append(row);
       if (follow) feed.scrollTop = feed.scrollHeight;
     }
@@ -205,12 +267,13 @@
         get("copy-link").focus();
         return;
       }
-      if (frame === "READY" && (s.stage === "waiting" || s.stage === "opening")) {
+      if ((frame === "READY" || frame === "READY.MEDIA") && (s.stage === "waiting" || s.stage === "opening")) {
+        s.mediaSupported = frame === "READY.MEDIA";
         s.stage = "handshake";
         get("manual-copy").value = "";
         display(s.stage);
         timeout(s, 20000, "A conexão criptografada demorou para responder. Crie outro convite.");
-        const engine = await s.module.createSecretEngine({host: s.host, room: s.room, key: s.key});
+        const engine = await s.module.createSecretEngine({host: s.host, room: s.room, key: s.key, media: s.mediaSupported});
         if (active !== s) { engine.close(); return; }
         s.key.fill(0);
         s.engine = engine;
@@ -224,6 +287,7 @@
         s.stage = "chat";
         clearTimeout(s.timer);
         display(s.stage);
+        if (!s.mediaSupported) get("media-status").textContent = "Anexos indisponíveis nesta conexão.";
         updateComposer();
         editor.focus();
       }
@@ -232,8 +296,12 @@
         const now = performance.now();
         if (now - s.receiveStart >= 1000) { s.receiveStart = now; s.received = 0; }
         s.received += messages.length;
-        if (s.received > 32) throw new Error("message rate");
-        for (const text of messages) addLine(text, false);
+        try {
+          if (s.received > 32) throw new Error("message rate");
+          for (const message of messages) addLine(message, false);
+        } finally {
+          for (const message of messages) if (typeof message !== "string") message.data.fill(0);
+        }
       }
     }
 
@@ -257,6 +325,7 @@
         if (active !== s) return;
         const endpoint = new URL("/secret/" + s.room + (host ? "/host" : "/guest"), location.origin);
         endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        endpoint.searchParams.set("media", "1");
         const ws = new WebSocket(endpoint);
         s.socket = ws;
         // READY may trigger asynchronous WASM initialization. Process following records in wire order.
@@ -301,7 +370,67 @@
       const count = Array.from(editor.value).length;
       get("count").textContent = count + " / 2000";
       const valid = editor.value.trim() && count <= 2000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(editor.value);
-      get("send").disabled = active?.stage !== "chat" || !valid;
+      const ready = active?.stage === "chat" && !active.sendingMedia;
+      get("send").disabled = !ready || !valid;
+      get("attach").disabled = !ready || !active.mediaSupported;
+    }
+
+    async function sendMedia(file) {
+      const s = active;
+      if (s?.stage !== "chat" || !s.mediaSupported || s.sendingMedia) return;
+      const status = get("media-status");
+      s.sendingMedia = true;
+      updateComposer();
+      status.textContent = "Preparando anexo…";
+      let data, mime;
+      try {
+        try {
+          const limit = s.module.secretMediaLimit(file.name);
+          if (!file.size) throw new Error("Escolha um arquivo com conteúdo.");
+          if (file.size > limit) throw new Error("O arquivo excede o limite de " + (limit / 1_000_000) + " MB.");
+          data = new Uint8Array(await file.arrayBuffer());
+          if (active !== s) return;
+          s.outgoingMedia = data;
+          mime = s.module.validateSecretMedia(file.name, data);
+          if (mime.startsWith("image/")) {
+            try {
+              const decoded = await createImageBitmap(file);
+              decoded.close();
+            } catch {
+              throw new Error("Não foi possível abrir a imagem escolhida.");
+            }
+          }
+        } catch (error) {
+          if (active === s) status.textContent = error.message || "Não foi possível ler o arquivo.";
+          return;
+        }
+        if (active !== s) return;
+        status.textContent = "Enviando anexo…";
+        s.engine.startMedia(file.name, data.length);
+        sendOutput(s);
+        for (let offset = 0; offset < data.length; offset += mediaChunkSize) {
+          // Account for base64 overhead and leave room in the relay budget for connection traffic.
+          await new Promise(resolve => setTimeout(resolve, 24));
+          const deadline = performance.now() + 30000;
+          while (active === s && s.socket.bufferedAmount > 32768) {
+            if (performance.now() >= deadline) throw new Error("socket");
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          if (active !== s) return;
+          s.engine.sendMediaChunk(data.subarray(offset, offset + mediaChunkSize));
+          sendOutput(s);
+        }
+        addLine({name: file.name, mime, data}, true);
+        status.textContent = "";
+        editor.focus();
+      } catch {
+        end(s, "A conexão foi interrompida durante o envio do anexo.");
+      } finally {
+        data?.fill(0);
+        s.outgoingMedia = null;
+        s.sendingMedia = false;
+        if (active === s) updateComposer();
+      }
     }
 
     get("create").addEventListener("click", () => connect(true));
@@ -322,6 +451,12 @@
     get("copy-link").addEventListener("click", () => share(true));
     get("copy-code").addEventListener("click", () => share(false));
     get("join-form").addEventListener("submit", event => { event.preventDefault(); connect(false); });
+    get("attach").addEventListener("click", () => get("file").click());
+    get("file").addEventListener("change", event => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) sendMedia(file);
+    });
     get("compose").addEventListener("submit", event => {
       event.preventDefault();
       const s = active;

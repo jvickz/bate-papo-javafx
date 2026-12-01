@@ -2,21 +2,28 @@ package br.com.batepapo.server;
 
 import br.com.batepapo.protocol.DirectChat;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 
 final class DirectStore {
     private final AccountStore accounts;
     private final Clock clock;
     static final class SendRateExceeded extends RuntimeException {}
+    static final class ImageOpened extends RuntimeException {}
+    record ImageData(String mime, byte[] bytes) {}
 
     DirectStore(AccountStore accounts) {
         this(accounts, Clock.systemUTC());
@@ -49,6 +56,17 @@ final class DirectStore {
                     """);
             sql.executeUpdate("CREATE INDEX IF NOT EXISTS direct_messages_pair ON wavecove.direct_messages(account_a, account_b, id)");
             sql.executeUpdate("CREATE INDEX IF NOT EXISTS direct_messages_sender_id ON wavecove.direct_messages(sender_key, id)");
+            sql.executeUpdate("ALTER TABLE wavecove.direct_messages ADD COLUMN IF NOT EXISTS image_type VARCHAR(16)");
+            sql.executeUpdate("ALTER TABLE wavecove.direct_messages ADD COLUMN IF NOT EXISTS image_once BOOLEAN NOT NULL DEFAULT FALSE");
+            sql.executeUpdate("ALTER TABLE wavecove.direct_messages ADD COLUMN IF NOT EXISTS image_hash VARCHAR(64)");
+            sql.executeUpdate("ALTER TABLE wavecove.direct_messages ADD COLUMN IF NOT EXISTS image_data BYTEA");
+            sql.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS wavecove.direct_friends (
+                      owner_key VARCHAR(24) NOT NULL REFERENCES wavecove.accounts(username_key),
+                      friend_key VARCHAR(24) NOT NULL REFERENCES wavecove.accounts(username_key),
+                      PRIMARY KEY (owner_key, friend_key)
+                    )
+                    """);
         } catch (SQLException e) {
             throw new IllegalArgumentException("Não foi possível preparar as tabelas de conversas privadas.");
         }
@@ -73,9 +91,57 @@ final class DirectStore {
         }
     }
 
+    DirectChat.Person findPerson(String owner, String peer) throws SQLException {
+        Pair.of(owner, peer);
+        try (var db = accounts.open()) {
+            return new DirectChat.Person(peerName(db, peer));
+        }
+    }
+
+    DirectChat.Person addFriend(String owner, String peer) throws SQLException {
+        Pair.of(owner, peer);
+        try (var db = accounts.open(); var insert = db.prepareStatement("""
+                INSERT INTO wavecove.direct_friends(owner_key, friend_key) VALUES (?, ?)
+                """)) {
+            String canonical = peerName(db, peer);
+            insert.setString(1, owner.toLowerCase(Locale.ROOT));
+            insert.setString(2, canonical.toLowerCase(Locale.ROOT));
+            try { insert.executeUpdate(); }
+            catch (SQLException e) { if (!"23505".equals(e.getSQLState())) throw e; }
+            return new DirectChat.Person(canonical);
+        }
+    }
+
+    List<DirectChat.Person> friends(String owner) throws SQLException {
+        try (var db = accounts.open(); var sql = db.prepareStatement("""
+                SELECT a.display_name FROM wavecove.direct_friends f
+                JOIN wavecove.accounts a ON a.username_key = f.friend_key
+                WHERE f.owner_key = ? ORDER BY f.friend_key
+                """)) {
+            sql.setString(1, owner.toLowerCase(Locale.ROOT));
+            var result = new ArrayList<DirectChat.Person>();
+            try (var rows = sql.executeQuery()) {
+                while (rows.next()) result.add(new DirectChat.Person(rows.getString(1)));
+            }
+            return result;
+        }
+    }
+
     DirectChat.Message send(String owner, String peer, DirectChat.Send send) throws SQLException {
+        return send(owner, peer, send, null, null);
+    }
+
+    DirectChat.Message sendImage(String owner, String peer, String clientId, String mime, boolean once, byte[] bytes)
+            throws SQLException {
+        String preview = once ? "Imagem de visualização única" : "Imagem";
+        return send(owner, peer, new DirectChat.Send(clientId, preview), new DirectChat.Image(mime, once, false), bytes);
+    }
+
+    private DirectChat.Message send(String owner, String peer, DirectChat.Send send, DirectChat.Image image,
+                                    byte[] bytes) throws SQLException {
         var pair = Pair.of(owner, peer);
         String senderKey = owner.toLowerCase(Locale.ROOT);
+        String hash = bytes == null ? null : imageHash(bytes);
         try (var db = accounts.open()) {
             db.setAutoCommit(false);
             try {
@@ -93,18 +159,22 @@ final class DirectStore {
                 }
                 String recipient = peerName(db, peer);
                 try (var existing = db.prepareStatement("""
-                        SELECT id, account_a, account_b, body, sent_at FROM wavecove.direct_messages
+                        SELECT id, account_a, account_b, body, sent_at, image_type, image_once, image_hash,
+                               image_once AND image_data IS NULL AS image_opened FROM wavecove.direct_messages
                         WHERE sender_key = ? AND client_id = ?
                         """)) {
                     existing.setString(1, senderKey);
                     existing.setString(2, send.clientId());
                     try (var rows = existing.executeQuery()) {
                         if (rows.next()) {
+                            var savedImage = imageMetadata(rows);
                             if (!pair.a.equals(rows.getString(2)) || !pair.b.equals(rows.getString(3))
-                                    || !send.text().equals(rows.getString(4))) {
+                                    || !send.text().equals(rows.getString(4)) || !Objects.equals(hash, rows.getString("image_hash"))
+                                    || image != null && (savedImage == null || !image.mime().equals(savedImage.mime())
+                                    || image.viewOnce() != savedImage.viewOnce())) {
                                 throw new IllegalStateException("Este envio já foi usado em outra mensagem.");
                             }
-                            var saved = new DirectChat.Message(rows.getLong(1), owner, recipient, send.text(), rows.getString(5));
+                            var saved = new DirectChat.Message(rows.getLong(1), owner, recipient, send.text(), rows.getString(5), savedImage);
                             db.commit();
                             return saved;
                         }
@@ -137,8 +207,9 @@ final class DirectStore {
                 String time = now.toString();
                 long id;
                 try (var insert = db.prepareStatement("""
-                        INSERT INTO wavecove.direct_messages(account_a, account_b, sender_key, client_id, body, sent_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO wavecove.direct_messages(account_a, account_b, sender_key, client_id, body, sent_at,
+                                                             image_type, image_once, image_hash, image_data)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, Statement.RETURN_GENERATED_KEYS)) {
                     insert.setString(1, pair.a);
                     insert.setString(2, pair.b);
@@ -146,6 +217,10 @@ final class DirectStore {
                     insert.setString(4, send.clientId());
                     insert.setString(5, send.text());
                     insert.setString(6, time);
+                    insert.setString(7, image == null ? null : image.mime());
+                    insert.setBoolean(8, image != null && image.viewOnce());
+                    insert.setString(9, hash);
+                    insert.setBytes(10, bytes);
                     insert.executeUpdate();
                     try (var keys = insert.getGeneratedKeys()) {
                         if (!keys.next()) throw new SQLException("ID da mensagem indisponível.");
@@ -162,9 +237,55 @@ final class DirectStore {
                     update.executeUpdate();
                 }
                 db.commit();
-                return new DirectChat.Message(id, owner, recipient, send.text(), time);
+                return new DirectChat.Message(id, owner, recipient, send.text(), time, image);
             } catch (RuntimeException | SQLException e) {
                 db.rollback();
+                throw e;
+            }
+        }
+    }
+
+    private static String imageHash(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
+    }
+
+    private static DirectChat.Image imageMetadata(ResultSet rows) throws SQLException {
+        String mime = rows.getString("image_type");
+        return mime == null ? null : new DirectChat.Image(mime, rows.getBoolean("image_once"), rows.getBoolean("image_opened"));
+    }
+
+    ImageData image(String owner, long id, boolean openOnce) throws SQLException {
+        String me = owner.toLowerCase(Locale.ROOT);
+        String recipientLock = openOnce ? " AND sender_key <> ? FOR UPDATE" : "";
+        try (var db = accounts.open(); var select = db.prepareStatement("""
+                SELECT image_type, image_data FROM wavecove.direct_messages
+                WHERE id = ? AND (account_a = ? OR account_b = ?) AND image_type IS NOT NULL AND image_once = ?
+                """ + recipientLock)) {
+            if (openOnce) db.setAutoCommit(false);
+            try {
+                select.setLong(1, id);
+                select.setString(2, me);
+                select.setString(3, me);
+                select.setBoolean(4, openOnce);
+                if (openOnce) select.setString(5, me);
+                ImageData image;
+                try (var rows = select.executeQuery()) {
+                    if (!rows.next()) throw new NoSuchElementException();
+                    byte[] bytes = rows.getBytes(2);
+                    if (bytes == null) throw new ImageOpened();
+                    image = new ImageData(rows.getString(1), bytes);
+                }
+                if (openOnce) {
+                    try (var clear = db.prepareStatement("UPDATE wavecove.direct_messages SET image_data = NULL WHERE id = ?")) {
+                        clear.setLong(1, id);
+                        clear.executeUpdate();
+                    }
+                    db.commit();
+                }
+                return image;
+            } catch (RuntimeException | SQLException e) {
+                if (openOnce) db.rollback();
                 throw e;
             }
         }
@@ -201,7 +322,8 @@ final class DirectStore {
         var pair = Pair.of(owner, peer);
         String page = newer ? "id > ? ORDER BY id ASC LIMIT ?" : "id < ? ORDER BY id DESC LIMIT ?";
         try (var db = accounts.open(); var sql = db.prepareStatement("""
-                SELECT id, sender_key, body, sent_at FROM wavecove.direct_messages
+                SELECT id, sender_key, body, sent_at, image_type, image_once,
+                       image_once AND image_data IS NULL AS image_opened FROM wavecove.direct_messages
                 WHERE account_a = ? AND account_b = ? AND
                 """ + page)) {
             String canonical = peerName(db, peer);
@@ -214,7 +336,7 @@ final class DirectStore {
                 while (rows.next()) {
                     boolean own = owner.equalsIgnoreCase(rows.getString(2));
                     messages.add(new DirectChat.Message(rows.getLong(1), own ? owner : canonical,
-                            own ? canonical : owner, rows.getString(3), rows.getString(4)));
+                            own ? canonical : owner, rows.getString(3), rows.getString(4), imageMetadata(rows)));
                 }
             }
             if (!newer) Collections.reverse(messages);

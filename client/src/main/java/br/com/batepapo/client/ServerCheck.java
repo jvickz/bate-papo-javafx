@@ -18,14 +18,15 @@ import java.util.concurrent.*;
 
 public final class ServerCheck implements AutoCloseable {
     private static final int MAX_RESPONSE_BYTES = 4096;
-    private static final Duration TIMEOUT = Duration.ofSeconds(15);
+    // An idle server can need over a minute to return its first healthy response.
+    private static final Duration TIMEOUT = Duration.ofSeconds(90);
     private static final Result CLOSED = new Result(false, "Verificação encerrada.");
     private static final ObjectMapper JSON = new ObjectMapper(JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(4)
                     .maxStringLength(MAX_RESPONSE_BYTES).build()).build())
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT)
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20))
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(task -> {
         var thread = new Thread(task, "bate-papo-server-check");

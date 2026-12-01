@@ -12,10 +12,12 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +103,99 @@ class ScreenMediaTest {
             assertTrue(maxEnvelope <= Protocol.MAX_BYTES);
             System.out.printf("Screen signaling maxima: %d bytes, %d bytes with chat envelope.%n", maxDescription, maxEnvelope);
         }
+    }
+
+    @Test @Timeout(30)
+    void optInSharesComputerSoundWithMicrophoneMutedAndStopsCaptureWithVideo() throws Exception {
+        var input = new AtomicReference<Consumer<byte[]>>();
+        var failure = new AtomicReference<Consumer<Throwable>>();
+        var started = new LinkedBlockingQueue<Boolean>();
+        var closed = new AtomicInteger();
+        var microphone = new AtomicReference<CustomAudio>();
+        var capture = new MonitorCapture();
+        try (var remote = WebRtc.builder().audio(AudioMode.HEADLESS).build();
+             var sender = new NativeVoiceEngine(() -> WebRtc.builder().audio(AudioMode.HEADLESS).build(), rtc -> {
+                 var track = rtc.media().customAudio("microphone-test");
+                 microphone.set(track);
+                 return track;
+             }, capture, (samples, error) -> {
+                 input.set(samples);
+                 failure.set(error);
+                 started.add(true);
+                 return closed::incrementAndGet;
+             })) {
+            var states = new LinkedBlockingQueue<String>();
+            var decoded = new LinkedBlockingQueue<Short>();
+            var peer = remote.createPeer(PeerOptions.builder().polite(true)
+                    .signaling(signal -> sender.signal(signal.toJson())).build());
+            peer.onTrack(track -> {
+                if (track.isAudio() && track.streamIds().contains("wavecove-screen")) {
+                    track.asAudio().onAudio(chunk -> {
+                        var samples = ByteBuffer.wrap(chunk.samples()).order(ByteOrder.LITTLE_ENDIAN);
+                        while (samples.remaining() >= Short.BYTES) {
+                            short sample = samples.getShort();
+                            if (Math.abs((int) sample) > 500) {
+                                decoded.offer(sample);
+                                break;
+                            }
+                        }
+                    });
+                }
+            });
+            sender.enableScreenSharing(true);
+            sender.start(new VoiceConfig(List.of(), true), signal -> {
+                if (!ScreenSignal.START.equals(signal) && !ScreenSignal.STOP.equals(signal)) {
+                    peer.signal(SignalMessage.fromJson(ScreenSignal.unpack(signal)));
+                }
+            }, states::add);
+            awaitState(states, "connected");
+
+            sender.startScreen(MONITOR);
+            awaitState(states, "screenstarted");
+            assertNull(input.get(), "Screen sharing does not capture computer sound by default");
+            sender.stopScreen();
+            awaitState(states, "screenstopped");
+
+            sender.setMuted(true);
+            sender.startScreen(MONITOR, true);
+            awaitState(states, "screenstarted");
+            assertNotNull(started.poll(5, SECONDS), "Opting in must start computer-audio capture");
+            assertFalse(microphone.get().isEnabled());
+            assertNotNull(input.get());
+            var tone = ByteBuffer.allocate(480 * 2 * Short.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < 480; i++) {
+                short sample = (short) (10000 * Math.sin(2 * Math.PI * 440 * i / 48000));
+                tone.putShort(sample).putShort(sample);
+            }
+            assertReceivesAudio(input.get(), tone.array(), decoded);
+
+            failure.get().accept(new IllegalStateException("Simulated device loss"));
+            awaitState(states, "screenaudiofailed");
+            assertEquals(1, closed.get());
+            assertFalse(capture.capture.get().isEnded(), "Losing capture must preserve screen video");
+            assertFalse(microphone.get().isEnded(), "Losing capture must preserve the microphone");
+            assertEquals(PeerState.CONNECTED, peer.state());
+            sender.stopScreen();
+            awaitState(states, "screenstopped");
+            sender.startScreen(MONITOR, true);
+            awaitState(states, "screenstarted");
+            assertNotNull(started.poll(5, SECONDS), "Restarting the share must restart capture");
+            decoded.clear();
+            assertReceivesAudio(input.get(), tone.array(), decoded);
+            sender.stopScreen();
+            awaitState(states, "screenstopped");
+            assertEquals(2, closed.get(), "Stopping sharing must release computer audio capture");
+            assertFalse(microphone.get().isEnded());
+        }
+    }
+
+    private static void assertReceivesAudio(Consumer<byte[]> input, byte[] tone, BlockingQueue<Short> decoded)
+            throws InterruptedException {
+        for (int attempt = 0; attempt < 120; attempt++) {
+            input.accept(tone);
+            if (decoded.poll(25, TimeUnit.MILLISECONDS) != null) return;
+        }
+        fail("The second WebRTC peer must decode computer audio independently of the microphone");
     }
 
     private static List<Integer> readColor(VoiceEngine.Frame frame) {

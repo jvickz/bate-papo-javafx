@@ -160,6 +160,16 @@ class VoiceControllerTest {
         assertTrue(view.text().contains("áudio"));
     }
 
+    @Test void unavailableMediaEndsCallAndKeepsTextChatAvailable() {
+        var engine = connectOutgoing();
+        engine.states.accept("mediaunavailable");
+        runCallbacks();
+        assertEquals("callend", commands.getLast().type());
+        assertEquals(VoiceController.Phase.IDLE, view.phase());
+        assertEquals("Voz e compartilhamento de tela indisponíveis neste computador. O chat de texto continua funcionando.",
+                view.text());
+    }
+
     @Test void sharingRequiresNewClientsConnectedCallAndConfirmationOfAnEnumeratedDisplay() {
         var oldEngine = connectOutgoing();
         oldEngine.states.accept("connected");
@@ -181,14 +191,17 @@ class VoiceControllerTest {
         var monitor = new VoiceEngine.Screen(3, "Monitor 3");
         engine.availableScreens.complete(List.of(monitor));
         runCallbacks();
-        assertEquals(List.of(monitor), selected.get().screens());
-        controller.confirmScreen("chamada antiga", monitor);
-        assertNull(engine.started);
-        controller.confirmScreen(view.callId(), new VoiceEngine.Screen(4, "Outro"));
+        var previousChoice = selected.get();
+        assertEquals(view.callId(), previousChoice.callId());
+        assertEquals(List.of(monitor), previousChoice.screens());
+        assertFalse(previousChoice.supportsAudio());
+        controller.confirmScreen(previousChoice, new VoiceEngine.Screen(4, "Outro"), false);
         assertNull(engine.started);
         controller.chooseScreen(selected::set);
         runCallbacks();
-        controller.confirmScreen(view.callId(), monitor);
+        controller.confirmScreen(previousChoice, monitor, false);
+        assertNull(engine.started);
+        controller.confirmScreen(selected.get(), monitor, false);
         assertEquals(monitor, engine.started);
         engine.states.accept("screenstarted");
         runCallbacks();

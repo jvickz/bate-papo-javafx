@@ -13,6 +13,11 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect
 
 
+PHOTO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwmpUMAAIxATBrBnovAAAAAElFTkSuQmCC")
+VIDEO_HEADER = bytes.fromhex("000000186674797069736f6d0000000069736f6d6d703431")
+VIDEO_MARKER = "dados privados do vídeo ".encode()
+
+
 @contextmanager
 def desktop_peer(java, jar, classes, origin, role, invite=None):
     proc = subprocess.Popen(
@@ -91,13 +96,25 @@ def exercise_interop(browser, origin, jar, java):
                     expect(page.locator("#room-messages")).to_contain_text("Mensagem do Windows 🌊", timeout=90000)
                     page.locator("#room-text").fill("Resposta do navegador 🌿")
                     page.locator("#room-send").click()
+                    photo = page.get_by_role("img", name="Foto foto do Windows.png")
+                    expect(photo).to_be_visible(timeout=15000)
+                    page.wait_for_function("document.querySelector('#room-messages img')?.naturalWidth === 1")
+                    expect(page.locator("#room-messages")).to_contain_text("vídeo privado.mp4", timeout=15000)
+                    with page.expect_download() as transfer:
+                        page.get_by_role("link", name="Salvar vídeo").click()
+                    assert transfer.value.suggested_filename == "vídeo privado.mp4"
+                    assert transfer.value.path().read_bytes() == VIDEO_HEADER + VIDEO_MARKER * 4000
+                    page.locator("#room-file").set_input_files(
+                        {"name": "foto da página.png", "mimeType": "image/png", "buffer": PHOTO})
+                    expect(page.locator("#room-messages")).to_contain_text("foto da página.png", timeout=15000)
                     assert event() == "DELIVERED", "A resposta deve chegar ao Windows."
                     page.locator("#room-leave").click()
                     assert event() == "CLOSED", "A saída deve encerrar o par."
                 assert all("/accounts/" not in s and "/direct/" not in s for s in observed)
                 key = invite.split(".")[2]
                 protected = [base64.urlsafe_b64decode(key + "="), "Mensagem do Windows 🌊".encode(),
-                             "Resposta do navegador 🌿".encode()]
+                             "Resposta do navegador 🌿".encode(), PHOTO, VIDEO_MARKER, VIDEO_HEADER,
+                             "vídeo privado.mp4".encode(), "foto da página.png".encode()]
                 for value in observed:
                     assert key not in value, "A chave não pode ser enviada ao servidor."
                     if value.startswith("DATA."):

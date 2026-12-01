@@ -2,21 +2,20 @@
 
 Abra o [Wavecove Web](https://bate-papo-java.onrender.com/) para entrar com a mesma conta, conversar nos canais e acessar mensagens privadas. O servidor entrega a página e a API na mesma origem. Para executar localmente e consultar a análise de arquitetura, privacidade e operação, veja o [guia do cliente web](docs/WEB-E-ANALISE.md).
 
-Aplicativo JavaFX em português com servidor Java/WebSocket. Cada pessoa cria uma conta e entra com seu usuário e senha para conversar em tempo real no mesmo canal.
+Aplicativo JavaFX em português com canais públicos em tempo real e conversas privadas com texto e imagens. As mensagens privadas ficam no servidor para que o destinatário possa lê-las depois de entrar.
 
-O Wavecove combina um veleiro pixelado em mar noturno, ondas turquesa e luz âmbar com canais de conversa independentes. O cadastro tem uma animação própria. O cartão de acesso tem um degradê translúcido. O cenário anima automaticamente com a janela aberta, respeita a preferência de movimento do Windows e pausa quando a janela está minimizada. As mensagens e instruções usam fonte legível, com títulos e botões em estilo retrô. A fonte [VT323](https://github.com/google/fonts/tree/main/ofl/vt323) está incluída sob SIL Open Font License; veja `FONTE-LICENCA.txt` no pacote.
+A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a lua entre falésias e reflexos no mar. Nas privadas, a vista de dentro do bote acompanha uma caverna escura, com tochas e reflexos animados. Os títulos usam VT323 e as mensagens usam Segoe UI. O cadastro tem uma animação própria. Os fundos respeitam a preferência por movimento reduzido.
 
 ![Tela de entrada do Wavecove](docs/previews/wavecove-login.png)
 
-[Cadastro ao amanhecer](docs/previews/wavecove-registration.png) · [Conversa em um canal](docs/previews/wavecove-conversation.png)
+[Cadastro ao amanhecer](docs/previews/wavecove-registration.png) · [Conversa em um canal](docs/previews/wavecove-conversation.png) · [Conversa privada](docs/previews/wavecove-private.png)
 
 ## Abrir o aplicativo
 
-Os pacotes gerados ficam em `dist/<data-hora>/`:
+Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.8.0.msi`: instalador para Windows x64, por usuário, com atalhos.
-- `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra `Wavecove.exe`.
-- `Wavecove/Wavecove.exe`: aplicativo já extraído nesta máquina.
+- `Wavecove-1.13.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
 
@@ -24,21 +23,38 @@ Java está incluído no pacote. O servidor roda separadamente. `localhost` funci
 
 O servidor desta instalação está em **https://bate-papo-java.onrender.com**, no plano gratuito do workspace My Workspace.
 
-1. Abra o Wavecove 1.8 e selecione **Criar conta**. Escolha um usuário de 3 a 24 caracteres (letras sem acento, números e sublinhado) e uma senha de 12 a 128 caracteres. Nas próximas vezes, escolha **Entrar**.
-2. Peça à outra pessoa que crie a própria conta no mesmo servidor. O convite copiado em **Convidar pessoa** identifica o servidor e o canal.
-3. Entre no canal indicado e procure a outra pessoa na lista de participantes. Use o endereço nas opções de conexão se precisar trocar de servidor.
+1. Abra o Wavecove e selecione **Criar conta**. Escolha um usuário de 3 a 24 caracteres (letras sem acento, números e sublinhado) e uma senha de 12 a 128 caracteres. Nas próximas vezes, escolha **Entrar**.
+2. Entre no canal onde quer conversar. Clique em **Convidar pessoa** e envie o texto copiado e o ZIP portátil à outra pessoa.
+3. Quem receber extrai o ZIP, abre **Abrir Wavecove.cmd**, copia o texto do convite e clica em **Colar convite** na tela de entrada. O app mostra o canal e o servidor. Ao entrar ou criar a própria conta, a pessoa vai direto para o canal. Se já estiver conectada ao mesmo servidor, pode escolher o canal na lateral.
 
 O acesso por conta está disponível desde a versão 1.7. Apelidos das versões anteriores eram temporários. A primeira pessoa a cadastrar um nome passa a usá-lo com a própria senha.
 
+## Foto de perfil
+
+Para escolher sua foto, clique em **Foto de perfil** abaixo do seu nome na lateral, abra um JPG ou PNG de até 8 MB e clique em **Salvar**. A foto fica na conta e aparece ao lado das suas mensagens nos canais e nos privados. Para voltar à inicial, use **Remover** e **Salvar**. [Ver o editor de foto](docs/previews/wavecove-profile.png)
+
 ## Sala da Cachoeira
 
-Na tela de entrada, escolha **Sala anônima** para conversar por texto sem criar conta. A sala aceita duas pessoas ao mesmo tempo, no navegador ou no Wavecove para Windows que tenha a opção **Sala anônima**. As duas precisam usar o mesmo servidor.
+Na tela de entrada, escolha **Sala anônima** para conversar sem criar conta. A sala aceita duas pessoas ao mesmo tempo, no navegador ou no Wavecove para Windows. As duas precisam usar o mesmo servidor.
 
 1. Escolha **Criar sala** e mantenha a sala aberta. No navegador, use **Copiar link** para convidar alguém pela web ou **Copiar código para o aplicativo** para enviar o código `WC1`. No Windows, **Copiar convite** fornece um código que também funciona no navegador.
 2. Compartilhe o convite por um canal de confiança. Quem tiver o link ou o código pode ocupar a segunda vaga. Quem receber um link deve abri-lo e clicar em **Entrar na sala**. Quem receber um código deve escolher **Sala anônima → Entrar com convite**, colá-lo e confirmar.
 3. Quando aparecer **2 de 2 na sala**, a conversa está pronta e as mensagens usam criptografia de ponta a ponta. **Encerrar sala**, fechar a janela da sala ou recarregar a página encerra a sessão. Para conversar de novo, crie outro convite.
+4. Com os dois clientes e o servidor atualizados, use o botão de anexo para enviar JPG ou PNG de até 5 MB e 8 megapixels, ou MP4 de até 15 MB. No navegador, reproduza o vídeo na sala. No Windows, salve o MP4 e abra-o no player.
 
-O link carrega a chave no trecho após `#`. O navegador retira esse trecho da barra de endereço ao abrir o convite. A chave fica nos dispositivos participantes. O servidor recebe o identificador da sala e encaminha os dados criptografados. O histórico fica em memória durante a sessão. O servidor e a hospedagem podem observar IPs e horários de conexão, e cada participante pode guardar uma cópia das mensagens.
+O link carrega a chave no trecho após `#`. O navegador retira esse trecho da barra de endereço ao abrir o convite. A chave fica nos dispositivos participantes. O servidor recebe o identificador da sala e encaminha mensagens e anexos criptografados. O histórico fica em memória durante a sessão. O servidor e a hospedagem podem observar IPs e horários de conexão, e cada participante pode guardar uma cópia do que recebeu.
+
+[Ver a sala](docs/previews/sala-da-cachoeira.png) · [Ver a conversa](docs/previews/conversa-na-cachoeira.png)
+
+## Conversas privadas e entrega offline
+
+1. As duas pessoas criam suas contas no mesmo servidor. Cada pessoa usa sua própria conta.
+2. Seu nome de login também é o ID da conta, no formato `@usuario`. Na tela de conversa, abra **Adicionar amigo**, digite o ID da outra pessoa e clique em **Buscar**. Use **Adicionar** para salvar a conta em **Amigos**, ou **Conversar** para abrir o privado. No Windows, você também pode abrir o privado pela lista de participantes do canal.
+3. Escreva a mensagem e clique em **Enviar** ou pressione **Enter**. Use **Shift+Enter** para mudar de linha. Quando aparecer **✓ Salva**, a mensagem estará no histórico da outra conta, inclusive se a pessoa estiver desconectada. No próximo acesso, **Conversas privadas** mostra quantas conversas têm novidades.
+4. Use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. Se marcar **Visualização única**, apenas o destinatário pode abrir a imagem e o servidor remove os dados da imagem ao autorizar a primeira abertura.
+4. Abra a conversa para ler e responder. **Carregar anteriores** recupera as mensagens mais antigas. O histórico continua disponível ao fechar o aplicativo, trocar de computador ou reiniciar o servidor.
+
+O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servidor recebe o texto via HTTPS e só fornece o histórico às duas contas envolvidas. Quem envia precisa de conexão com o servidor. Fotos, vídeos e chamadas seguem disponíveis nos canais.
 
 ## Criar canais e testar uma conversa
 
@@ -47,6 +63,10 @@ Após entrar, use **novo-canal** e **+** na lateral para criar e entrar em um ca
 Para testar no mesmo computador, abra duas janelas do Wavecove e entre com uma conta diferente em cada uma. Escolha o mesmo canal e envie uma mensagem em cada sentido.
 
 Trocar de canal preserva rascunhos e histórico durante a sessão. O menu de contexto permite copiar mensagens e recuperar texto de envios recusados. Reiniciar o servidor encerra os canais temporários. As contas permanecem no banco.
+
+Na versão 1.10, use **⋯ → Responder** para incluir uma citação. Cancelar a citação preserva o texto digitado. Para mencionar alguém, selecione a pessoa em **Participantes** e clique em **Mencionar**. A mensagem aparece no canal para todos que estiverem nele.
+
+Use **Buscar** ou **Ctrl+F** para localizar mensagens por trecho, autor ou nome de arquivo no histórico recebido daquele canal. **Anterior** e **Próxima** percorrem os resultados, e **Esc** fecha a busca.
 
 Para apagar um texto, uma foto ou um vídeo que você enviou, abra **⋯ → Apagar mensagem…** e confirme em **Apagar**. O servidor verifica a autoria e remove o envio para quem usa a versão 1.8 no canal. A exclusão está disponível para os últimos 500 envios por canal. Quem já salvou um arquivo continua com sua cópia.
 
@@ -58,7 +78,7 @@ Os arquivos ficam disponíveis para participantes autenticados no mesmo canal po
 
 ## Chamadas privadas de voz
 
-O Wavecove permite selecionar alguém no mesmo canal e ligar. A pessoa aceita ou recusa; o microfone só abre após o aceite. Há controles de silenciar e encerrar, indicação de conexão e duração. Sair, trocar de canal ou perder a conexão encerra a chamada; o chat não religa sozinho. Use fones e os dispositivos padrão de áudio do Windows.
+O Wavecove permite selecionar alguém no mesmo canal e ligar. O app toca enquanto a chamada aguarda resposta e emite um som curto quando ela termina. O microfone abre após o aceite. Há controles de silenciar e encerrar, indicação de conexão e duração. Sair, trocar de canal ou perder a conexão encerra a chamada. Use fones e os dispositivos padrão de áudio do Windows.
 
 O servidor deste projeto já está com TURN configurado. Em 17/11/2026, o diagnóstico nativo confirmou áudio sintético nos dois sentidos usando relay da Cloudflare. Falta a verificação humana com microfones e computadores em redes diferentes. Veja [ativação e diagnóstico](docs/VOICE-SETUP.md), [instruções de uso](docs/CHAMADAS-DE-VOZ.txt) e [evidências de validação](docs/VALIDACAO-1.4.md). Chamadas de até 55 minutos, uma por pessoa, sem gravação. Instale o Wavecove nos dois computadores. Instalações próprias sem TURN configurado mantêm o texto funcionando e informam voz indisponível.
 
@@ -66,7 +86,9 @@ O WebRTC nativo é fornecido por [webrtc-java 1.0.1](https://github.com/devopvoi
 
 ## Compartilhar tela
 
-Instalem a versão 1.8 nos dois computadores. Durante uma chamada conectada, escolha **Compartilhar tela**, selecione o monitor e confirme em **Compartilhar**. A outra pessoa pode abrir **Ver tela de…**, usar **Tamanho original** para ler texto pequeno ou pressionar **F11** para tela cheia. **Parar compartilhamento** encerra a transmissão do monitor e mantém a voz.
+Usem a versão 1.8 ou posterior nos dois computadores. Durante uma chamada conectada, escolha **Compartilhar tela**, selecione o monitor e confirme em **Compartilhar**. A outra pessoa pode abrir **Ver tela de…**, usar **Tamanho original** para ler texto pequeno ou pressionar **F11** para tela cheia.
+
+Desde o Wavecove 1.8.1 para Windows 11, quem compartilha pode marcar **Incluir áudio do computador** antes de confirmar. A opção transmite o som de outros aplicativos e exclui o áudio reproduzido pelo Wavecove. A partir da versão 1.9, quem assiste escolhe **Ouvir áudio da tela** dentro da janela **Ver tela de…**. O botão começa desligado a cada abertura. Fechar a janela silencia o áudio da tela. **Silenciar** controla o microfone. **Parar compartilhamento** encerra a imagem e o som do computador e mantém a chamada.
 
 A captura prioriza a legibilidade de texto e está configurada para até 3840 × 2160 a 30 quadros por segundo, com limite de envio de 24 Mb/s. A qualidade recebida depende da resolução do monitor, dos computadores e da conexão.
 
@@ -108,7 +130,7 @@ O projeto inclui `Dockerfile` e `render.yaml`. O servidor escuta `0.0.0.0:$PORT`
 1. Crie um projeto PostgreSQL dedicado. No Supabase, reserve um schema privado chamado `wavecove` e um usuário de banco exclusivo para o servidor, com permissão de criar tabelas apenas nesse schema. O cadastro e a autenticação rodam no servidor Java.
 2. No Supabase, abra **Connect → Session pooler**. Use o host e a porta exibidos e o usuário no formato `role.project-ref`. Configure a URI PostgreSQL com TLS em `DATABASE_URL` nas variáveis privadas do serviço Render. No projeto só devem entrar arquivos de código.
 3. Publique a imagem a partir deste repositório. Confira `/health`, cadastre duas contas de teste e verifique a troca de mensagens via WSS. O servidor cria as tabelas de contas no primeiro início. O endereço do banco e sua senha ficam no Render.
-4. Distribua o cliente 1.8 para quem for conversar. O Blueprint usa publicação manual. A atualização de um servidor antigo requer o banco configurado antes do deploy.
+4. Distribua o ZIP do cliente para quem for conversar. O Blueprint usa publicação manual. A atualização de um servidor antigo requer o banco configurado antes do deploy.
 
 O plano gratuito do Render suspende o serviço após 15 minutos sem tráfego e a primeira conexão após inatividade pode levar aproximadamente um minuto. Há cotas compartilhadas de uso, incluindo horas, builds e tráfego. Consulte o painel antes de publicar; a configuração deste projeto não contrata um plano pago. [Limitações oficiais](https://render.com/docs/free).
 
@@ -123,8 +145,8 @@ Para outro provedor, execute a imagem Docker atrás de um proxy HTTPS que aceite
 - Presença, heartbeat e reconexão com espera crescente de até 30 segundos.
 - Mensagens pendentes expiram após 15 segundos sem confirmação. Não são reenviadas automaticamente.
 - “Confirmada pelo servidor” não significa lida nem recebida por alguém que estava offline.
-- Histórico somente na memória do cliente, até 500 itens por canal e 20 canais; sair ou fechar limpa a conversa.
-- O banco guarda nomes de usuário e verificadores de senha com sal individual. O servidor processa as mensagens de texto. O histórico da conversa é temporário.
+- Nos canais públicos, o histórico fica na memória do cliente, até 500 itens por canal e 20 canais. Sair ou fechar limpa esse histórico.
+- O banco guarda as contas, os verificadores de senha com sal individual, as mensagens privadas e a posição de leitura de cada participante. O histórico privado é consultado em páginas de 50 mensagens.
 
 ## Organização
 

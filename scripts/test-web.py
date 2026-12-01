@@ -5,6 +5,7 @@ Build the server jar first. Use --screenshots DIR to save the verified screens.
 """
 
 import argparse
+import base64
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -99,7 +100,7 @@ def account(page, user, password, *, register=False):
     page.locator("#auth-password").fill(password)
     page.locator("#auth-submit").click()
     expect(page.locator("#connection-status")).to_have_text("Conectado", timeout=45000)
-    expect(page.locator("#self-name")).to_have_text(user)
+    expect(page.locator("#self-name")).to_have_text("@" + user)
 
 
 def send_channel(page, text):
@@ -260,6 +261,7 @@ def exercise(browser, url, screenshots):
         expect(b.locator("#messages").get_by_text(hello, exact=True)).to_be_visible()
         send_channel(b, reply)
         expect(a.locator("#messages").get_by_text(reply, exact=True)).to_be_visible()
+        capture(a, screenshots, "web-geral.png")
 
         a.locator("details.create-channel > summary").click()
         a.locator("#channel-name").fill("trilhas")
@@ -285,27 +287,66 @@ def exercise(browser, url, screenshots):
         if a.locator("details.create-channel").evaluate("(node) => node.open"):
             a.locator("details.create-channel > summary").click()
         no_horizontal_overflow(b)
+        scene = a.locator("#conversation-scene")
+        expect(scene).to_be_visible()
+        frame = scene.evaluate("(canvas) => canvas.toDataURL()")
+        a.wait_for_function("(first) => document.querySelector('#conversation-scene').toDataURL() !== first", arg=frame)
         capture(a, screenshots, "web-canal.png")
         capture(b, screenshots, "web-canal-mobile.png")
 
         b.locator("#logout-button").click()
         expect(b.locator("#auth-view")).to_be_visible()
         expect(a.locator("#member-count")).to_have_text("1")
-        a.locator("#open-dms").click()
-        a.locator("#dm-peer").fill("Caio")
+        a.locator("#add-friend").click()
+        expect(a.locator(".dm-account-id")).to_have_text("Seu ID: @Marina")
+        a.locator("#dm-peer").fill("@caio")
         a.locator(".dm-open-form button").click()
+        expect(a.locator(".dm-person strong")).to_have_text("@Caio")
+        a.locator(".dm-person").get_by_role("button", name="Adicionar", exact=True).click()
+        a.locator(".dm-friends").get_by_role("button", name="@Caio", exact=True).click()
         private = "Caio, te mandei o ponto de encontro por aqui."
         a.locator("#dm-text").fill(private)
-        a.locator(".dm-compose button").click()
+        a.locator(".dm-compose button[type=submit]").click()
         expect(a.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
+        cave = a.locator(".dm-feed canvas")
+        expect(cave).to_have_attribute("data-scene", "cave")
+        frame = cave.evaluate("(canvas) => canvas.toDataURL()")
+        a.wait_for_function("(first) => document.querySelector('.dm-feed canvas').toDataURL() !== first", arg=frame)
+        capture(a, screenshots, "web-caverna.png")
+        a.emulate_media(reduced_motion="reduce")
+        assert cave.evaluate("""async canvas => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const still = canvas.toDataURL();
+          await new Promise(resolve => setTimeout(resolve, 240));
+          return canvas.toDataURL() === still;
+        }"""), "A caverna deve ficar estática com movimento reduzido."
+        a.emulate_media(reduced_motion="no-preference")
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV5sAAAAASUVORK5CYII=")
+        for once in (False, True):
+            a.locator(".dm-file").set_input_files({"name": "foto.png", "mimeType": "image/png", "buffer": png})
+            if once:
+                a.locator(".dm-once").check()
+            a.get_by_role("button", name="Enviar imagem", exact=True).click()
+            expect(a.locator(".dm-selected-image")).to_be_hidden()
         account(b, "Caio", password)
         b.locator("#open-dms").click()
         b.locator('.dm-threads button[data-peer="Marina"]').click()
         expect(b.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
+        for name in ("Ver imagem", "Ver imagem", "Abrir imagem uma vez"):
+            b.get_by_role("button", name=name, exact=True).click()
+            b.wait_for_function("() => document.querySelector('.dm-image-viewer img')?.naturalWidth === 1")
+            b.get_by_role("button", name="Fechar imagem").click()
+        expect(b.locator(".dm-history").get_by_text("Imagem já visualizada", exact=True)).to_be_visible()
+        b.locator(".dm-close").click()
+        b.locator("#open-dms").click()
+        b.locator('.dm-threads button[data-peer="Marina"]').click()
+        expect(b.locator(".dm-history").get_by_text("Imagem já visualizada", exact=True)).to_be_visible()
+        expect(b.get_by_role("button", name="Abrir imagem uma vez")).to_have_count(0)
         no_horizontal_overflow(b)
+        capture(b, screenshots, "web-caverna-mobile.png")
         answer = "Recebi! Até sábado."
         b.locator("#dm-text").fill(answer)
-        b.locator(".dm-compose button").click()
+        b.locator(".dm-compose button[type=submit]").click()
         expect(b.locator(".dm-history").get_by_text(answer, exact=True)).to_be_visible()
         a.bring_to_front()
         expect(a.locator(".dm-history").get_by_text(answer, exact=True)).to_be_visible(timeout=25000)
@@ -340,7 +381,7 @@ def main():
                 print("OK: salas sem conta criadas no navegador e no Windows, mensagens nos dois sentidos e encerramento.")
         finally:
             browser.close()
-    print("OK: cadastro, login, presença, canais isolados, envio bidirecional, DMs offline, logout e layout móvel.")
+    print("OK: cadastro, login, presença, canais isolados, amigos por ID, DMs offline, imagens comuns e de visualização única, logout e layout móvel.")
 
 
 if __name__ == "__main__":

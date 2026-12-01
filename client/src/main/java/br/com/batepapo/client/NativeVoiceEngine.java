@@ -1,8 +1,12 @@
 package br.com.batepapo.client;
 
 import br.com.batepapo.protocol.VoiceConfig;
+import dev.onvoid.webrtc.client.AudioOverflow;
+import dev.onvoid.webrtc.client.CustomAudio;
 import dev.onvoid.webrtc.client.LocalAudio;
 import dev.onvoid.webrtc.client.LocalVideo;
+import dev.onvoid.webrtc.client.PcmFormat;
+import dev.onvoid.webrtc.client.RemoteAudio;
 import dev.onvoid.webrtc.client.RemoteVideo;
 import dev.onvoid.webrtc.client.Sender;
 import dev.onvoid.webrtc.client.Encoding;
@@ -16,8 +20,9 @@ import dev.onvoid.webrtc.client.PeerState;
 import dev.onvoid.webrtc.client.SignalMessage;
 import dev.onvoid.webrtc.client.WebRtc;
 
-import java.util.Objects;
+import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -27,18 +32,22 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class NativeVoiceEngine implements VoiceEngine {
+    private static final String SCREEN_STREAM = "wavecove-screen";
+    private static final PcmFormat SCREEN_PCM = PcmFormat.of(48_000, 2);
     // This worker serializes startup, signaling, media changes and cleanup, and exits when idle.
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0, 1, 1, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(), Thread.ofPlatform().daemon().name("bate-papo-voice").factory());
     private final Function<Consumer<Throwable>, WebRtc> openRuntime;
     private final Function<WebRtc, ? extends LocalAudio> openAudio;
     private final ScreenCapture capture;
+    private final ScreenAudioCapture captureAudio;
     private boolean screenCapability;
     private volatile Consumer<Frame> viewer;
     private volatile Session active;
 
     public NativeVoiceEngine() {
-        this(errors -> WebRtc.builder().errorHandler(errors).build(), rtc -> rtc.media().microphone(), ScreenCapture.DESKTOP);
+        this(errors -> WebRtc.builder().errorHandler(errors).build(), rtc -> rtc.media().microphone(),
+                ScreenCapture.DESKTOP, WindowsScreenAudio.isSupported() ? WindowsScreenAudio::start : null);
     }
 
     NativeVoiceEngine(Supplier<WebRtc> openRuntime, Function<WebRtc, ? extends LocalAudio> openAudio) {
@@ -46,14 +55,21 @@ public final class NativeVoiceEngine implements VoiceEngine {
     }
 
     NativeVoiceEngine(Supplier<WebRtc> openRuntime, Function<WebRtc, ? extends LocalAudio> openAudio, ScreenCapture capture) {
-        this(errors -> openRuntime.get(), openAudio, capture);
+        this(openRuntime, openAudio, capture, null);
+    }
+
+    NativeVoiceEngine(Supplier<WebRtc> openRuntime, Function<WebRtc, ? extends LocalAudio> openAudio,
+                      ScreenCapture capture, ScreenAudioCapture captureAudio) {
+        this(errors -> openRuntime.get(), openAudio, capture, captureAudio);
     }
 
     private NativeVoiceEngine(Function<Consumer<Throwable>, WebRtc> openRuntime,
-                              Function<WebRtc, ? extends LocalAudio> openAudio, ScreenCapture capture) {
+                              Function<WebRtc, ? extends LocalAudio> openAudio,
+                              ScreenCapture capture, ScreenAudioCapture captureAudio) {
         this.openRuntime = openRuntime;
         this.openAudio = openAudio;
         this.capture = capture;
+        this.captureAudio = captureAudio;
     }
 
     @Override public synchronized void enableScreenSharing(boolean supported) {
@@ -98,6 +114,14 @@ public final class NativeVoiceEngine implements VoiceEngine {
 
     @Override public void onScreenFrame(Consumer<Frame> viewer) { this.viewer = viewer; }
 
+    @Override public void listenToScreenAudio(boolean listen) {
+        var session = active;
+        submit(session, () -> {
+            session.listenToScreen = listen && session.remoteSharing;
+            updateScreenVolume(session);
+        });
+    }
+
     @Override public CompletableFuture<List<Screen>> screens() {
         var session = active;
         var result = new CompletableFuture<List<Screen>>();
@@ -118,7 +142,11 @@ public final class NativeVoiceEngine implements VoiceEngine {
         return session != null && session == active && session.screenCapable && session.connected;
     }
 
-    @Override public void startScreen(Screen selected) {
+    @Override public boolean supportsScreenAudio() { return captureAudio != null; }
+
+    @Override public void startScreen(Screen selected) { startScreen(selected, false); }
+
+    @Override public void startScreen(Screen selected, boolean includeAudio) {
         var session = active;
         submit(session, () -> {
             if (!canShare(session) || session.localScreen != null) return;
@@ -135,7 +163,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
                 screen.setContentHint(VideoContentHint.TEXT);
                 CompletableFuture<Void> attached;
                 if (session.videoSender == null) {
-                    session.videoSender = session.peer.addTrack(screen, "wavecove-screen");
+                    session.videoSender = session.peer.addTrack(screen, SCREEN_STREAM);
                     var encoding = Encoding.builder().maxBitrate(24_000_000).maxFrameRate(30).build();
                     attached = session.videoSender.configure(encoding);
                 } else {
@@ -147,6 +175,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
                     if (failure == null) {
                         session.signals.accept(ScreenSignal.START);
                         session.states.accept("screenstarted");
+                        if (includeAudio && active == session) startScreenAudio(session);
                     } else endScreen(session, "screenfailed");
                 }));
             } catch (RuntimeException | LinkageError failure) { endScreen(session, "screenfailed"); }
@@ -159,6 +188,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
     }
 
     private void endScreen(Session session, String state) {
+        session.stopScreenAudio();
         var track = session.localScreen;
         var sender = session.videoSender;
         session.localScreen = null;
@@ -172,10 +202,74 @@ public final class NativeVoiceEngine implements VoiceEngine {
         session.states.accept(state);
     }
 
+    private void startScreenAudio(Session session) {
+        if (captureAudio == null) {
+            session.states.accept("screenaudiofailed");
+            return;
+        }
+        try {
+            var audio = new ScreenAudio(session.runtime.media().customAudio("wavecove-screen-audio"));
+            session.screenAudio = audio;
+            audio.track.queueLimit(Duration.ofMillis(100), AudioOverflow.DROP_OLDEST);
+            CompletableFuture<Void> attached;
+            if (session.audioSender == null) {
+                session.audioSender = session.peer.addTrack(audio.track, SCREEN_STREAM);
+                attached = CompletableFuture.completedFuture(null);
+            } else {
+                attached = session.audioSender.replaceTrack(audio.track);
+            }
+            attached.whenComplete((unused, failure) -> submit(session, () -> {
+                if (session.screenAudio != audio) return;
+                try {
+                    if (failure != null) {
+                        failScreenAudio(session);
+                        return;
+                    }
+                    audio.capture = captureAudio.start(samples -> {
+                        if (active == session) audio.push(samples);
+                    }, error -> submit(session, () -> {
+                        if (session.screenAudio == audio) failScreenAudio(session);
+                    }));
+                } catch (RuntimeException | LinkageError error) {
+                    failScreenAudio(session);
+                }
+            }));
+        } catch (RuntimeException | LinkageError error) {
+            failScreenAudio(session);
+        }
+    }
+
+    private void failScreenAudio(Session session) {
+        session.stopScreenAudio();
+        session.states.accept("screenaudiofailed");
+    }
+
     private void remoteSharing(Session session, boolean enabled) {
         if (enabled == session.remoteSharing) return;
         session.remoteSharing = enabled;
+        if (!enabled) {
+            session.listenToScreen = false;
+            updateScreenVolume(session);
+        }
         session.states.accept(enabled ? "remotescreenstarted" : "remotescreenstopped");
+    }
+
+    private void remoteScreenAudio(Session session, RemoteAudio track) {
+        if (track.isEnded()) return;
+        if (session.remoteScreenAudio != track) {
+            if (session.remoteScreenAudio != null) session.remoteScreenAudio.setVolume(0);
+            session.remoteScreenAudio = track;
+            track.onEnded(() -> submit(session, () -> {
+                if (session.remoteScreenAudio == track) session.remoteScreenAudio = null;
+            }));
+        }
+        updateScreenVolume(session);
+    }
+
+    private void updateScreenVolume(Session session) {
+        if (session.remoteScreenAudio != null) {
+            session.remoteScreenAudio.setVolume(session.listenToScreen ? 1 : 0);
+        }
     }
 
     private void remoteScreen(Session session, RemoteVideo track) {
@@ -239,14 +333,20 @@ public final class NativeVoiceEngine implements VoiceEngine {
             }
         }
 
-        session.runtime = openRuntime.apply(error -> submit(session, () -> finish(session, "failed")));
+        session.runtime = openRuntime.apply(error -> submit(session, () -> fail(session, error)));
         if (active != session) return;
         session.peer = session.runtime.createPeer(options.build());
-        session.peer.onError(error -> submit(session, () -> finish(session, "failed")));
+        session.peer.onError(error -> submit(session, () -> fail(session, error)));
         session.peer.onStateChange(state -> submit(session, () -> onState(session, state)));
 
         if (session.screenCapable) session.peer.onTrack(track -> {
             if (track.isVideo()) submit(session, () -> remoteScreen(session, track.asVideo()));
+            if (track.isAudio() && track.streamIds().contains(SCREEN_STREAM)) {
+                var audio = track.asAudio();
+                // Suppress screen playout as soon as its track is announced, before UI dispatch.
+                audio.setVolume(0);
+                submit(session, () -> remoteScreenAudio(session, audio));
+            }
         });
 
         if (active != session) return;
@@ -274,9 +374,20 @@ public final class NativeVoiceEngine implements VoiceEngine {
             try {
                 work.run();
             } catch (RuntimeException | LinkageError failure) {
-                finish(session, "failed");
+                fail(session, failure);
             }
         });
+    }
+
+    static boolean hasLinkageFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof LinkageError) return true;
+        }
+        return false;
+    }
+
+    private void fail(Session session, Throwable failure) {
+        finish(session, hasLinkageFailure(failure) ? "mediaunavailable" : "failed");
     }
 
     private void finish(Session session, String state) {
@@ -304,8 +415,12 @@ public final class NativeVoiceEngine implements VoiceEngine {
         private boolean connected;
         private LocalVideo localScreen;
         private Sender videoSender;
+        private ScreenAudio screenAudio;
+        private Sender audioSender;
         private volatile RemoteVideo remoteScreen;
         private volatile boolean remoteSharing;
+        private RemoteAudio remoteScreenAudio;
+        private boolean listenToScreen;
         private Subscription frameSubscription;
 
         private Session(Consumer<String> signals, Consumer<String> states, boolean screenCapable) {
@@ -314,9 +429,45 @@ public final class NativeVoiceEngine implements VoiceEngine {
             this.states = states;
         }
 
+        private void stopScreenAudio() {
+            var audio = screenAudio;
+            screenAudio = null;
+            if (audio != null) {
+                try { audio.close(audioSender); }
+                catch (RuntimeException | LinkageError ignored) {
+                    // Failure to clean up loopback must not terminate the video or microphone.
+                }
+            }
+        }
+
         private void release() {
+            stopScreenAudio();
             // This runtime owns the peer, track, audio devices and native threads.
             if (runtime != null) runtime.close();
+        }
+    }
+
+    private static final class ScreenAudio {
+        private final CustomAudio track;
+        private ScreenAudioCapture.Subscription capture;
+        private boolean stopped;
+
+        private ScreenAudio(CustomAudio track) { this.track = track; }
+
+        private synchronized void push(byte[] samples) {
+            if (!stopped) track.push(samples, SCREEN_PCM);
+        }
+
+        private void close(Sender sender) {
+            synchronized (this) { stopped = true; }
+            try {
+                track.setEnabled(false);
+                track.clear();
+                if (sender != null) sender.replaceTrack(null);
+            } finally {
+                try { if (capture != null) capture.close(); }
+                finally { track.close(); }
+            }
         }
     }
 }

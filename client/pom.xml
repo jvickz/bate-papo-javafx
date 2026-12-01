@@ -2,6 +2,7 @@
   <parent><groupId>br.com.batepapo</groupId><artifactId>bate-papo</artifactId><version>1.0.0</version></parent>
   <artifactId>client</artifactId>
   <dependencies>
+    <dependency><groupId>org.bouncycastle</groupId><artifactId>bctls-jdk18on</artifactId><version>1.87</version></dependency>
     <dependency><groupId>br.com.batepapo</groupId><artifactId>protocol</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>dev.onvoid.webrtc</groupId><artifactId>webrtc-java</artifactId><version>1.0.1</version></dependency>
     <dependency><groupId>net.java.dev.jna</groupId><artifactId>jna</artifactId><version>5.19.1</version></dependency>

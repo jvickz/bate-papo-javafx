@@ -44,14 +44,18 @@ public final class ChatConnection implements AutoCloseable {
         }, 10, 10, TimeUnit.SECONDS);
     }
     public void connect(String address, String nickname, String sessionToken) {
+        connect(address, nickname, sessionToken, "geral");
+    }
+    void connect(String address, String nickname, String sessionToken, String initialChannel) {
         if (closed) throw new IllegalStateException("Aplicativo encerrado.");
         URI validated = Protocol.serverUri(address);
         String validatedName = Protocol.validateName(nickname);
+        String destination = Protocol.validateChannel(initialChannel);
         if (sessionToken == null || sessionToken.isBlank() || sessionToken.length() > 128)
             throw new IllegalArgumentException("Sessão inválida. Entre novamente na sua conta.");
         long g = generation.incrementAndGet(); connected = false;
         execute(() -> {
-            stop(); uri = validated; name = validatedName; token = sessionToken; resume = null; retries = 0; channel = "geral"; wanted = true;
+            stop(); uri = validated; name = validatedName; token = sessionToken; resume = null; retries = 0; channel = destination; wanted = true;
             if (generation.get() == g) { states.accept("connecting"); begin(g); }
         });
     }

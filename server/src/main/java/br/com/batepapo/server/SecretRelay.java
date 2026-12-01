@@ -21,26 +21,35 @@ final class SecretRelay {
 
     // Charge tiny frames a minimum size to bound both bytes and dispatches per participant.
     static final class FrameBudget {
-        private static final int BURST_BYTES = 64 * 1024;
-        private static final int BYTES_PER_SECOND = 32 * 1024;
-        private static final int MIN_CHARGE = 2048;
-        private double credit = BURST_BYTES;
+        private int burstBytes = 64 * 1024;
+        private int bytesPerSecond = 32 * 1024;
+        private int minCharge = 2048;
+        private double credit = burstBytes;
         private long updated;
 
         FrameBudget(long now) { updated = now; }
 
+        void enableMedia() {
+            burstBytes = 256 * 1024;
+            bytesPerSecond = 512 * 1024;
+            minCharge = 8192;
+            credit = burstBytes;
+        }
+
         boolean admit(int frameBytes, long now) {
-            credit = Math.min(BURST_BYTES, credit + (now - updated) * (BYTES_PER_SECOND / 1_000_000_000.0));
+            credit = Math.min(burstBytes, credit + (now - updated) * (bytesPerSecond / 1_000_000_000.0));
             updated = now;
-            int cost = Math.max(MIN_CHARGE, frameBytes);
+            int cost = Math.max(minCharge, frameBytes);
             if (cost > credit) return false;
             credit -= cost;
             return true;
         }
     }
 
-    private record Member(String sessionId, SocketPeer socket, FrameBudget budget) {
-        Member(WsContext ctx) { this(ctx.sessionId, new SocketPeer(ctx.session), new FrameBudget(System.nanoTime())); }
+    private record Member(String sessionId, SocketPeer socket, FrameBudget budget, boolean media) {
+        Member(WsContext ctx) {
+            this(ctx.sessionId, new SocketPeer(ctx.session), new FrameBudget(System.nanoTime()), "1".equals(ctx.queryParam("media")));
+        }
     }
 
     private static final class Pair {
@@ -79,8 +88,14 @@ final class SecretRelay {
             if ("guest".equals(slot) && pair != null && pair.guest == null) {
                 pair.guest = new Member(ctx);
                 pair.lastActivity = System.nanoTime();
-                pair.host.socket.send("READY");
-                pair.guest.socket.send("READY");
+                boolean media = pair.host.media && pair.guest.media;
+                if (media) {
+                    pair.host.budget.enableMedia();
+                    pair.guest.budget.enableMedia();
+                }
+                String ready = media ? "READY.MEDIA" : "READY";
+                pair.host.socket.send(ready);
+                pair.guest.socket.send(ready);
                 return;
             }
         }

@@ -2,6 +2,7 @@
 .tools/
 .local/
 dist/
+/Wavecove/
 .superpowers/
 *.log
 .env

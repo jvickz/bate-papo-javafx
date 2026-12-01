@@ -3,6 +3,7 @@
 .local
 .superpowers
 dist
+Wavecove
 **/target
 .env
 *.log

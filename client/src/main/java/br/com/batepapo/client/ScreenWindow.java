@@ -7,6 +7,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
@@ -19,6 +20,8 @@ import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
+import java.util.function.Consumer;
+
 /** Displays the remote monitor without interrupting the call or blocking the chat window. */
 final class ScreenWindow {
     private final Stage stage = new Stage();
@@ -30,13 +33,18 @@ final class ScreenWindow {
     private final ScrollPane scroll = new ScrollPane(picture);
     private WritableImage surface;
 
-    ScreenWindow(Window owner, String peer, ScreenFrames frames, Runnable onClose) {
+    ScreenWindow(Window owner, String peer, ScreenFrames frames, Consumer<Boolean> listenToAudio, Runnable onClose) {
         stage.initOwner(owner);
         stage.setTitle("Wavecove · Tela de " + peer);
         if (owner instanceof Stage parent) stage.getIcons().addAll(parent.getIcons());
-        stage.setMinWidth(470);
+        stage.setMinWidth(520);
         stage.setMinHeight(320);
         var full = new Button("Tela cheia");
+        var audio = new ToggleButton("Ouvir áudio da tela");
+        audio.setId("screenListenAudio");
+        audio.getStyleClass().add("voice-action");
+        audio.setTooltip(new Tooltip("Disponível quando quem compartilha inclui o áudio do computador."));
+        audio.setOnAction(e -> listenToAudio.accept(audio.isSelected()));
         full.setId("screenFullscreen");
         original.setId("screenOriginal");
         original.setOnAction(e -> layoutImage());
@@ -45,7 +53,7 @@ final class ScreenWindow {
                 full.setText(after ? "Sair da tela cheia" : "Tela cheia"));
         var spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        var toolbar = new HBox(10, size, spacer, original, full);
+        var toolbar = new HBox(10, size, spacer, audio, original, full);
         toolbar.getStyleClass().add("screen-toolbar");
         toolbar.setAlignment(Pos.CENTER_LEFT);
         picture.getStyleClass().add("screen-picture");

@@ -1,5 +1,6 @@
 package br.com.batepapo.server;
 
+import br.com.batepapo.protocol.Attachment;
 import br.com.batepapo.protocol.DirectChat;
 import br.com.batepapo.protocol.Protocol;
 import com.fasterxml.jackson.core.StreamReadFeature;
@@ -15,6 +16,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -72,22 +74,71 @@ final class DirectRoutes {
             boolean newer = after != null;
             String position = newer ? after : before;
             long cursor = position == null ? Long.MAX_VALUE : cursor(position, newer ? 0 : 1);
-            respond(ctx, store.history(owner, peer(ctx), cursor, newer));
+            var messages = store.history(owner, peer(ctx), cursor, newer);
+            if (!"1".equals(ctx.header(DirectChat.IMAGE_HISTORY_HEADER))) {
+                // Earlier Windows clients can still read and respond to text in conversations with photos.
+                messages = messages.stream().map(message -> message.image() == null ? message : new DirectChat.Message(
+                        message.id(), message.sender(), message.recipient(), message.text(), message.time())).toList();
+            }
+            respond(ctx, messages);
         });
     }
 
     void send(Context ctx) throws IOException {
         authenticated(ctx, owner -> {
             var data = body(ctx);
-            String id = data.path("clientId").textValue();
-            if (id == null || id.length() != 36) throw new IllegalArgumentException("Identificador de envio inválido.");
-            try {
-                if (!UUID.fromString(id).toString().equalsIgnoreCase(id)) throw new IllegalArgumentException();
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("Identificador de envio inválido.");
-            }
+            String id = clientId(data.path("clientId").textValue());
             String text = Protocol.validateText(data.path("text").textValue());
-            respond(ctx, store.send(owner, peer(ctx), new DirectChat.Send(id.toLowerCase(java.util.Locale.ROOT), text)));
+            respond(ctx, store.send(owner, peer(ctx), new DirectChat.Send(id, text)));
+        });
+    }
+
+    void findPerson(Context ctx) throws IOException {
+        authenticated(ctx, owner -> respond(ctx, store.findPerson(owner, peer(ctx))));
+    }
+
+    void friends(Context ctx) throws IOException {
+        authenticated(ctx, owner -> respond(ctx, store.friends(owner)));
+    }
+
+    void addFriend(Context ctx) throws IOException {
+        authenticated(ctx, owner -> respond(ctx, store.addFriend(owner, peer(ctx))));
+    }
+
+    void sendImage(Context ctx) throws IOException {
+        authenticated(ctx, owner -> {
+            String destination = peer(ctx);
+            String id = clientId(ctx.pathParam("clientId"));
+            String once = ctx.queryParam("once");
+            if (once != null && !once.equals("true") && !once.equals("false"))
+                throw new IllegalArgumentException("Modo de visualização inválido.");
+            String mime = ctx.contentType();
+            Attachment type = Attachment.PNG.mime().equalsIgnoreCase(mime) ? Attachment.PNG
+                    : Attachment.JPEG.mime().equalsIgnoreCase(mime) ? Attachment.JPEG : null;
+            if (type == null) throw new RequestError(415, "Escolha uma imagem JPG ou PNG.");
+            if (ctx.req().getContentLengthLong() > type.limit())
+                throw new RequestError(413, "A imagem pode ter até 5 MB.");
+            byte[] bytes;
+            try (var input = ctx.bodyInputStream()) { bytes = input.readNBytes(type.limit() + 1); }
+            if (bytes.length > type.limit()) throw new RequestError(413, "A imagem pode ter até 5 MB.");
+            if (!AttachmentRoutes.validContent(type, bytes))
+                throw new RequestError(415, "Use uma imagem JPG ou PNG válida, de até 8 megapixels.");
+            respond(ctx, store.sendImage(owner, destination, id, type.mime(), "true".equals(once), bytes));
+        });
+    }
+
+    void image(Context ctx, boolean openOnce) throws IOException {
+        authenticated(ctx, owner -> {
+            try {
+                var image = store.image(owner, cursor(ctx.pathParam("id"), 1), openOnce);
+                ctx.header("X-Content-Type-Options", "nosniff");
+                ctx.header("Content-Disposition", "attachment");
+                ctx.contentType(image.mime()).result(image.bytes());
+            } catch (DirectStore.ImageOpened e) {
+                error(ctx, 410, "Esta imagem já foi visualizada.");
+            } catch (NoSuchElementException e) {
+                error(ctx, 404, "Imagem indisponível.");
+            }
         });
     }
 
@@ -105,6 +156,15 @@ final class DirectRoutes {
         String peer = ctx.pathParam("peer");
         if (!peer.matches("[A-Za-z0-9_]{3,24}")) throw new IllegalArgumentException("Nome de usuário inválido.");
         return peer;
+    }
+
+    private static String clientId(String id) {
+        if (id != null && id.length() == 36) {
+            try {
+                if (UUID.fromString(id).toString().equalsIgnoreCase(id)) return id.toLowerCase(Locale.ROOT);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        throw new IllegalArgumentException("Identificador de envio inválido.");
     }
 
     private static long cursor(String value, long minimum) {

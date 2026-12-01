@@ -1,4 +1,4 @@
-WAVECOVE 1.8 — CHAMADA PRIVADA
+WAVECOVE 1.11 — CHAMADA PRIVADA
 
 Para conversar por voz, os dois participantes precisam usar o Wavecove 1.7 ou posterior, entrar com suas próprias contas e escolher o mesmo canal. O servidor precisa ter o serviço de voz configurado.
 
@@ -9,6 +9,8 @@ Para conversar por voz, os dois participantes precisam usar o Wavecove 1.7 ou po
 5. Encerrar termina a chamada. Sair, trocar de canal ou perder a conexão
    também encerra o áudio. A reconexão do chat não religa automaticamente.
 
+O Wavecove toca enquanto aguarda resposta e emite um som curto ao encerrar.
+
 Use fones para evitar retorno de áudio. São usados o microfone e a saída
 padrão do Windows. Se precisar trocar, selecione o dispositivo no Windows
 e inicie uma nova chamada. O aplicativo não grava as chamadas.
@@ -18,8 +20,8 @@ for estabelecida, uma mensagem explica a falha. Uma pessoa só participa
 de uma chamada por vez. A chamada tem limite de 55 minutos nesta versão;
 após esse tempo é possível ligar novamente.
 
-Se aparecer voz indisponível, o proprietário precisa ativar o TURN.
-O chat de texto continua funcionando.
+Se a voz estiver indisponível no servidor, o proprietário pode verificar a configuração TURN.
+Se o computador não conseguir carregar o componente de voz e tela, o chat de texto continua funcionando.
 
 COMPARTILHAR UM MONITOR
 
@@ -28,7 +30,13 @@ conectada, clique em Compartilhar tela, escolha o monitor e confirme em
 Compartilhar. Tudo o que aparecer nesse monitor ficará visível à outra pessoa.
 Ela pode clicar em Ver tela de…, usar Tamanho original para ler detalhes
 ou F11 para alternar a tela cheia. A resolução se adapta à conexão.
-Parar compartilhamento desliga a imagem e mantém a conversa por voz.
+
+No Wavecove 1.8.1 ou posterior para Windows 11, marque Incluir áudio do
+computador antes de confirmar se quiser transmitir o som dos outros aplicativos.
+Na versão 1.9, quem assiste pode ativar Ouvir áudio da tela na janela de
+compartilhamento. O botão começa desligado e fechar a janela interrompe esse som.
+Silenciar controla o microfone.
+Parar compartilhamento encerra a imagem e o som do computador e mantém a voz.
 
 Para o proprietário: veja docs/VOICE-SETUP.md no código-fonte.
 As chaves do provedor ficam no servidor; nunca no instalador, no código

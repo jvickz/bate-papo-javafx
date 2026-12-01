@@ -24,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NativeVoiceEngineTest {
+    @Test void unavailableNativeLibraryIsReportedSeparatelyFromConnectionFailure() throws Exception {
+        var result = new CompletableFuture<String>();
+        try (var engine = new NativeVoiceEngine(() -> {
+            throw new IllegalStateException("library initialization", new UnsatisfiedLinkError("test dependency"));
+        }, rtc -> rtc.media().customAudio("unused"))) {
+            engine.start(new VoiceConfig(List.of(), true), signal -> {}, state -> {
+                if (!"connecting".equals(state)) result.complete(state);
+            });
+            assertEquals("mediaunavailable", result.get(4, TimeUnit.SECONDS));
+        }
+    }
+
     @Test
     @Timeout(25)
     void sendsSyntheticAudioThroughNativePeerAndReleasesTrackOnClose() throws Exception {

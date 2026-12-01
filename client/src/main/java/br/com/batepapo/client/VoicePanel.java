@@ -2,6 +2,7 @@ package br.com.batepapo.client;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
+import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.AccessibleAttribute;
 import javafx.scene.Node;
@@ -9,17 +10,20 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
 import javafx.util.Duration;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 final class VoicePanel extends VBox {
+    private static final PseudoClass IDLE = PseudoClass.getPseudoClass("idle");
     private final Button invite = button("voiceCall", "Ligar");
     private final Button accept = button("voiceAccept", "Aceitar");
     private final Button reject = button("voiceReject", "Recusar");
@@ -30,6 +34,7 @@ final class VoicePanel extends VBox {
     private final Button share = button("screenShare", "Compartilhar tela");
     private final Button watch = button("screenWatch", "Ver tela");
     private final HBox screenActions = new HBox(8, share, watch);
+    private final CallSounds sounds = new CallSounds();
     private final Timeline clock = new Timeline(new KeyFrame(Duration.seconds(1), e -> updateDuration()));
     private long connectedAt;
     private boolean connected;
@@ -80,12 +85,14 @@ final class VoicePanel extends VBox {
     }
 
     void render(VoiceController.View view) {
+        sounds.update(view);
         boolean sameCall = current != null && java.util.Objects.equals(view.callId(), current.callId());
         current = view;
         if (chooser != null && (!sameCall || view.sharing() != VoiceController.Sharing.CHOOSING)) chooser.close();
         if (viewer != null && (!sameCall || !view.receiving())) viewer.close();
         var phase = view.phase();
         boolean idle = phase == VoiceController.Phase.IDLE;
+        pseudoClassStateChanged(IDLE, idle);
         boolean incoming = phase == VoiceController.Phase.INCOMING;
         boolean outgoing = phase == VoiceController.Phase.OUTGOING;
         boolean talking = phase == VoiceController.Phase.CONNECTED;
@@ -134,15 +141,24 @@ final class VoicePanel extends VBox {
         dialog.setTitle("Wavecove");
         dialog.setHeaderText("Compartilhar tela com " + choice.peer());
         dialog.setContentText("Monitor");
-        dialog.getDialogPane().setId("screenPicker");
-        dialog.getDialogPane().setAccessibleText("Selecione o monitor que ficará visível durante a chamada.");
-        dialog.getDialogPane().getStylesheets().addAll(getScene().getStylesheets());
-        dialog.getDialogPane().getStyleClass().add("screen-picker");
-        ((Button) dialog.getDialogPane().lookupButton(ButtonType.OK)).setText("Compartilhar");
-        ((Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL)).setText("Cancelar");
+        var pane = dialog.getDialogPane();
+        pane.setId("screenPicker");
+        pane.setAccessibleText("Selecione o monitor que ficará visível durante a chamada.");
+        pane.getStylesheets().addAll(getScene().getStylesheets());
+        pane.getStyleClass().add("screen-picker");
+        var includeAudio = new CheckBox("Incluir áudio do computador");
+        if (choice.supportsAudio()) {
+            includeAudio.setId("screenIncludeAudio");
+            includeAudio.setTextFill(Color.web("#e2f3f4"));
+            var explanation = new Label("Inclui os sons reproduzidos por outros aplicativos.");
+            explanation.setWrapText(true);
+            pane.setContent(new VBox(8, pane.getContent(), new VBox(3, includeAudio, explanation)));
+        }
+        ((Button) pane.lookupButton(ButtonType.OK)).setText("Compartilhar");
+        ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Cancelar");
         dialog.setOnHidden(e -> {
-            chooser = null;
-            controller.confirmScreen(choice.callId(), dialog.getResult());
+            if (chooser == dialog) chooser = null;
+            controller.confirmScreen(choice, dialog.getResult(), includeAudio.isSelected());
         });
         dialog.show();
     }
@@ -151,10 +167,11 @@ final class VoicePanel extends VBox {
         if (viewer != null) { viewer.focus(); return; }
         var frames = controller.openViewer(current.callId());
         if (frames == null) return;
-        viewer = new ScreenWindow(getScene().getWindow(), current.peer(), frames, () -> {
-            viewer = null;
-            controller.closeViewer(frames);
-        });
+        viewer = new ScreenWindow(getScene().getWindow(), current.peer(), frames,
+                listen -> controller.listenToScreenAudio(frames, listen), () -> {
+                    viewer = null;
+                    controller.closeViewer(frames);
+                });
         viewer.show();
     }
 

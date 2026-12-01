@@ -17,9 +17,11 @@ final class VoiceController {
     enum Sharing { OFF, CHOOSING, STARTING, ON, STOPPING }
     record View(Phase phase, boolean canInvite, boolean muted, String text, String callId, String peer,
                 boolean canShare, Sharing sharing, boolean receiving) {}
-    record ScreenChoice(String callId, String peer, List<VoiceEngine.Screen> screens) {}
+    record ScreenChoice(String callId, String peer, List<VoiceEngine.Screen> screens, boolean supportsAudio) {}
 
     private static final String UNAVAILABLE = "Chamadas de voz indisponíveis neste servidor.";
+    private static final String LOCAL_MEDIA_UNAVAILABLE =
+            "Voz e compartilhamento de tela indisponíveis neste computador. O chat de texto continua funcionando.";
     private static final String SEND_FAILED = "Não foi possível enviar o comando de voz.";
     private final Consumer<Event> send;
     private final Supplier<VoiceEngine> engines;
@@ -107,32 +109,34 @@ final class VoiceController {
         if (current == null || current.phase != Phase.CONNECTED || !current.canShare
                 || current.sharing != Sharing.OFF) return;
         current.sharing = Sharing.CHOOSING;
+        current.screenAudioFailed = false;
         notice = null;
         publish();
         try {
+            boolean supportsAudio = current.engine.supportsScreenAudio();
             current.engine.screens().whenComplete((screens, failure) -> dispatch.execute(() -> {
                 if (call != current || current.sharing != Sharing.CHOOSING) return;
                 if (failure != null || screens == null || screens.isEmpty()) {
                     screenError("Nenhuma tela disponível para compartilhar.");
                     return;
                 }
-                current.choices = List.copyOf(screens);
-                openPicker.accept(new ScreenChoice(current.id, current.peer, current.choices));
+                current.choice = new ScreenChoice(current.id, current.peer, List.copyOf(screens), supportsAudio);
+                openPicker.accept(current.choice);
             }));
         } catch (RuntimeException | LinkageError failure) {
             screenError("Não foi possível listar suas telas.");
         }
     }
 
-    void confirmScreen(String callId, VoiceEngine.Screen screen) {
+    void confirmScreen(ScreenChoice choice, VoiceEngine.Screen screen, boolean includeAudio) {
         var current = call;
-        if (current == null || !current.id.equals(callId) || current.phase != Phase.CONNECTED
+        if (current == null || choice == null || current.choice != choice || current.phase != Phase.CONNECTED
                 || current.sharing != Sharing.CHOOSING) return;
-        boolean start = screen != null && current.choices.contains(screen);
-        current.choices = List.of();
+        boolean start = screen != null && choice.screens().contains(screen);
+        current.choice = null;
         current.sharing = start ? Sharing.STARTING : Sharing.OFF;
         try {
-            if (start) current.engine.startScreen(screen);
+            if (start) current.engine.startScreen(screen, includeAudio && choice.supportsAudio());
         } catch (RuntimeException | LinkageError failure) {
             screenError("Não foi possível iniciar o compartilhamento.");
             return;
@@ -143,6 +147,7 @@ final class VoiceController {
     void stopScreen() {
         if (call == null || (call.sharing != Sharing.ON && call.sharing != Sharing.STARTING)) return;
         call.sharing = Sharing.STOPPING;
+        call.screenAudioFailed = false;
         try {
             call.engine.stopScreen();
         } catch (RuntimeException | LinkageError failure) {
@@ -165,16 +170,23 @@ final class VoiceController {
         if (call != null && frames != null && call.frames == frames) detachViewer(call);
     }
 
+    void listenToScreenAudio(ScreenFrames frames, boolean listen) {
+        if (call != null && frames != null && call.frames == frames && call.receiving) {
+            call.engine.listenToScreenAudio(listen);
+        }
+    }
+
     private void detachViewer(Call ended) {
         if (ended.frames == null) return;
         ended.frames.close();
         ended.frames = null;
+        ended.engine.listenToScreenAudio(false);
         ended.engine.onScreenFrame(null);
     }
 
     private void screenError(String text) {
         call.sharing = Sharing.OFF;
-        call.choices = List.of();
+        call.choice = null;
         notice = text;
         publish();
     }
@@ -227,7 +239,8 @@ final class VoiceController {
                     signal -> dispatch.execute(() -> outgoingSignal(current, signal)),
                     state -> dispatch.execute(() -> engineState(current, state)));
         } catch (RuntimeException | LinkageError failure) {
-            terminate("Não foi possível iniciar o áudio da chamada.", "callend");
+            boolean unavailable = failure instanceof LinkageError || NativeVoiceEngine.hasLinkageFailure(failure);
+            terminate(unavailable ? LOCAL_MEDIA_UNAVAILABLE : "Não foi possível iniciar o áudio da chamada.", "callend");
         }
     }
 
@@ -271,15 +284,24 @@ final class VoiceController {
                 }
             }
             case "disconnected" -> terminate("A conexão de áudio foi interrompida.", "callend");
+            case "mediaunavailable" -> terminate(LOCAL_MEDIA_UNAVAILABLE, "callend");
             case "failed" -> terminate("Não foi possível conectar o áudio. Confira o microfone e a conexão.", "callend");
             case "screenstarted" -> {
                 if (origin.sharing != Sharing.STARTING) return;
                 origin.sharing = Sharing.ON;
             }
-            case "screenstopped" -> { if (origin.sharing != Sharing.CHOOSING) origin.sharing = Sharing.OFF; }
+            case "screenstopped" -> {
+                if (origin.sharing != Sharing.CHOOSING) origin.sharing = Sharing.OFF;
+                origin.screenAudioFailed = false;
+            }
             case "screenfailed" -> {
                 origin.sharing = Sharing.OFF;
+                origin.screenAudioFailed = false;
                 notice = "Não foi possível compartilhar esta tela.";
+            }
+            case "screenaudiofailed" -> {
+                if (origin.sharing != Sharing.STARTING && origin.sharing != Sharing.ON) return;
+                origin.screenAudioFailed = true;
             }
             case "remotescreenstarted" -> { if (origin.canShare) origin.receiving = true; }
             case "remotescreenstopped" -> {
@@ -340,6 +362,7 @@ final class VoiceController {
             case IDLE -> throw new IllegalStateException();
         };
         if (notice != null) text += " · " + notice;
+        if (call.screenAudioFailed) text += " · A transmissão de tela continua sem o áudio do computador.";
         render.accept(new View(call.phase, false, call.muted, text, call.id, call.peer,
                 call.canShare, call.sharing, call.receiving));
     }
@@ -364,7 +387,8 @@ final class VoiceController {
         boolean muted;
         boolean canShare;
         Sharing sharing = Sharing.OFF;
-        List<VoiceEngine.Screen> choices = List.of();
+        ScreenChoice choice;
+        boolean screenAudioFailed;
         boolean receiving;
         ScreenFrames frames;
 

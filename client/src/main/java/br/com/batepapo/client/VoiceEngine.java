@@ -51,8 +51,11 @@ public interface VoiceEngine extends AutoCloseable {
 
     default CompletableFuture<List<Screen>> screens() { return CompletableFuture.completedFuture(List.of()); }
 
+    default boolean supportsScreenAudio() { return false; }
     default void startScreen(Screen selected) { }
+    default void startScreen(Screen selected, boolean includeAudio) { startScreen(selected); }
     default void stopScreen() { }
+    default void listenToScreenAudio(boolean listen) { }
 
     /** Set null when no viewer is open. An active callback can still finish after detaching. */
     default void onScreenFrame(Consumer<Frame> viewer) { }

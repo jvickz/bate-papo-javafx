@@ -1,15 +1,23 @@
 package br.com.batepapo.client;
 
 import br.com.batepapo.protocol.Event;
+import br.com.batepapo.protocol.DirectChat;
 import br.com.batepapo.protocol.VoiceConfig;
 import br.com.batepapo.server.ChatServer;
 import br.com.batepapo.server.VoiceTestServer;
 import javafx.application.Platform;
 import javafx.scene.control.*;
+import javafx.scene.image.ImageView;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import java.util.ArrayList;
@@ -23,6 +31,40 @@ class ChatAppTest {
     @TempDir Path temporary;
     private static final String PASSWORD = "uma-senha-de-teste-42";
 
+    private static void saveExamplePhoto(int port, String token) throws Exception {
+        byte[] png;
+        try (var input = ChatAppTest.class.getResourceAsStream("/wavecove.png");
+             var output = new java.io.ByteArrayOutputStream()) {
+            var source = javax.imageio.ImageIO.read(input);
+            var thumbnail = new java.awt.image.BufferedImage(96, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var g = thumbnail.createGraphics();
+            try { g.drawImage(source, 0, 0, 96, 96, null); } finally { g.dispose(); }
+            javax.imageio.ImageIO.write(thumbnail, "png", output);
+            png = output.toByteArray();
+        }
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/profile/avatar"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "image/png")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(png)).build();
+        try (var http = HttpClient.newHttpClient()) {
+            assertEquals(204, http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+    }
+
+    private static boolean showsAvatar(Stage stage, String listId, String author, boolean hasPhoto) {
+        var feed = stage.getScene().lookup(listId);
+        return feed.lookupAll(".list-cell").stream().filter(ListCell.class::isInstance).map(ListCell.class::cast)
+                .filter(cell -> switch (cell.getItem()) {
+                    case ChatApp.Line line -> author.equals(line.name());
+                    case DirectChat.Message dm -> author.equals(dm.sender());
+                    case null, default -> false;
+                }).anyMatch(cell -> {
+                    if (hasPhoto) return cell.lookup(".profile-avatar-photo") instanceof ImageView view
+                            && view.getImage() != null && view.isVisible();
+                    return cell.lookup(".profile-avatar-initial") instanceof Label label && label.isVisible()
+                            && author.substring(0, 1).equalsIgnoreCase(label.getText());
+                });
+    }
+
     private static void fillAccount(Stage stage, String name, String password, int port, boolean register) {
         ((ToggleButton) stage.getScene().lookup(register ? "#registerTab" : "#loginTab")).fire();
         ((TextField) stage.getScene().lookup("#username")).setText(name);
@@ -35,6 +77,71 @@ class ChatAppTest {
     static <T> T fx(Callable<T> action) throws Exception {
         var task = new FutureTask<>(action); Platform.runLater(task); return task.get(45, TimeUnit.SECONDS);
     }
+    @Test void profilePhotoCanBePreviewedSavedAndReplacedOnlyAfterConfirmation() throws Exception {
+        Path blue = temporary.resolve("mar.png");
+        Path orange = temporary.resolve("sol.png");
+        var sample = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        sample.setRGB(0, 0, 0xff246a88);
+        javax.imageio.ImageIO.write(sample, "png", blue.toFile());
+        sample.setRGB(0, 0, 0xffe9a056);
+        javax.imageio.ImageIO.write(sample, "png", orange.toFile());
+        try (var server = ChatServer.localAccounts(temporary.resolve("perfil.db"), 0).start();
+             var accounts = new AccountAccess(); var http = HttpClient.newHttpClient()) {
+            String address = "http://localhost:" + server.port();
+            var session = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            var request = HttpRequest.newBuilder(URI.create(address + "/profiles/Marina/avatar"))
+                    .header("Authorization", "Bearer " + session.token()).GET().build();
+            var profiles = fx(() -> new ProfileAvatars(address, session.username(), session.token()));
+            Stage owner = fx(() -> {
+                var window = new Stage();
+                window.setScene(new javafx.scene.Scene(new javafx.scene.layout.StackPane(), 320, 160));
+                window.show();
+                return window;
+            });
+            try {
+                var first = fx(() -> new AvatarEditor(profiles, session.username(), owner));
+                fx(() -> { first.show(); first.prepare(blue); return null; });
+                var scene = fx(() -> profileEditorStage(owner).getScene());
+                awaitFx(() -> !scene.lookup("#profilePhotoSave").isDisabled());
+                assertEquals(0xff246a88, fx(() -> profilePreviewColor(scene)));
+                assertEquals(204, http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode(),
+                        "Escolher e recortar uma foto ainda deve manter o perfil anterior no servidor");
+                fx(() -> { ((Button) scene.lookup("#profilePhotoSave")).fire(); return null; });
+                awaitFx(() -> !first.showing());
+                var uploaded = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, uploaded.statusCode());
+                var saved = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(uploaded.body()));
+                assertEquals(96, saved.getWidth());
+                assertEquals(0xff246a88, saved.getRGB(48, 48));
+
+                var second = fx(() -> new AvatarEditor(profiles, session.username(), owner));
+                fx(() -> { second.show(); return null; });
+                var reopened = fx(() -> profileEditorStage(owner).getScene());
+                awaitFx(() -> !reopened.lookup("#profilePhotoRemove").isDisabled());
+                assertEquals(0xff246a88, fx(() -> profilePreviewColor(reopened)));
+                fx(() -> { second.prepare(orange); return null; });
+                awaitFx(() -> !reopened.lookup("#profilePhotoSave").isDisabled());
+                assertEquals(0xffe9a056, fx(() -> profilePreviewColor(reopened)));
+                fx(() -> { ((Button) reopened.lookup("#profilePhotoCancel")).fire(); return null; });
+                awaitFx(() -> !second.showing());
+                var retained = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, retained.statusCode());
+                assertArrayEquals(uploaded.body(), retained.body());
+            } finally { fx(() -> { profiles.close(); owner.close(); return null; }); }
+        }
+    }
+
+    private static Stage profileEditorStage(Stage owner) {
+        return javafx.stage.Window.getWindows().stream().filter(Stage.class::isInstance).map(Stage.class::cast)
+                .filter(window -> window.getOwner() == owner && window.getScene().lookup("#profilePhotoPreview") != null)
+                .findFirst().orElseThrow();
+    }
+
+    private static int profilePreviewColor(javafx.scene.Scene scene) {
+        var photo = (ImageView) scene.lookup("#profilePhotoPreview").lookup(".profile-avatar-photo");
+        return photo.getImage().getPixelReader().getArgb(48, 48);
+    }
+
     @BeforeAll static void toolkit() throws Exception {
         var ready = new CountDownLatch(1);
         Platform.startup(() -> { Platform.setImplicitExit(false); ready.countDown(); });
@@ -51,6 +158,74 @@ class ChatAppTest {
         var folder = java.nio.file.Path.of(directory); java.nio.file.Files.createDirectories(folder);
         javax.imageio.ImageIO.write(raster, "png", folder.resolve(name + ".png").toFile());
     }
+    @Test void secretRoomCanBeOpenedWithoutLoginAndErasesConversationOnDeparture() throws Exception {
+        try (var relay = new ChatServer("unused-account-token-for-local-test", 0).start()) {
+            String address = "ws://localhost:" + relay.port();
+            var app = new ChatApp();
+            Stage main = fx(() -> {
+                var window = new Stage();
+                app.start(window);
+                var options = (TitledPane) window.getScene().lookup("#serverOptions");
+                ((TextField) options.getContent().lookup("#server")).setText(address);
+                ((Button) window.getScene().lookup("#openSecretRoom")).fire();
+                return window;
+            });
+            var incoming = new LinkedBlockingQueue<String>();
+            var waiting = new CountDownLatch(1);
+            var connected = new CountDownLatch(1);
+            try (var host = SecretSession.create(address, new SecretSession.Listener() {
+                public void waiting() { waiting.countDown(); }
+                public void ready() { connected.countDown(); }
+                public void message(String body) { incoming.add(body); }
+                public void ended(String reason) {}
+            })) {
+                Stage guest = fx(() -> javafx.stage.Window.getWindows().stream()
+                        .filter(Stage.class::isInstance).map(Stage.class::cast)
+                        .filter(w -> w.getOwner() == main && w.getScene().lookup("#secretCreate") != null)
+                        .findFirst().orElseThrow());
+                assertTrue(waiting.await(10, TimeUnit.SECONDS));
+                var invite = host.invite();
+                fx(() -> {
+                    snapshot(guest, "sala-da-cachoeira");
+                    ((Button) guest.getScene().lookup("#secretCreate")).fire();
+                    return null;
+                });
+                awaitFx(() -> guest.getScene().lookup("#secretCopy") != null);
+                fx(() -> {
+                    var scene = guest.getScene();
+                    ((Button) scene.lookup("#secretLeave")).fire();
+                    ((Button) scene.lookup("#secretJoin")).fire();
+                    ((PasswordField) scene.lookup("#secretCode")).setText(invite);
+                    ((Button) scene.lookup("#secretEnter")).fire();
+                    return null;
+                });
+                assertTrue(connected.await(10, TimeUnit.SECONDS));
+                host.send("Cheguei! Você trouxe o mapa da trilha?").get(10, TimeUnit.SECONDS);
+                awaitFx(() -> guest.getScene().lookup("#secretMessages") instanceof ListView<?> list
+                        && list.getItems().size() == 1);
+                var feed = fx(() -> (ListView<?>) guest.getScene().lookup("#secretMessages"));
+                fx(() -> {
+                    ((TextArea) guest.getScene().lookup("#secretEditor")).setText("Trouxe sim. Vamos pela cachoeira?");
+                    ((Button) guest.getScene().lookup("#secretSend")).fire();
+                    return null;
+                });
+                assertEquals("Trouxe sim. Vamos pela cachoeira?", incoming.poll(10, TimeUnit.SECONDS));
+                awaitFx(() -> feed.getItems().size() == 2);
+                assertFalse(fx(() -> guest.getScene().lookup("#secretAttach").isDisabled()));
+                var image = new java.awt.image.BufferedImage(4, 3, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var photo = new java.io.ByteArrayOutputStream();
+                javax.imageio.ImageIO.write(image, "png", photo);
+                host.sendMedia(new SecretMedia("mapa.png", photo.toByteArray())).get(10, TimeUnit.SECONDS);
+                awaitFx(() -> feed.getItems().size() == 3
+                        && feed.lookup("#secretMediaPreview") instanceof javafx.scene.image.ImageView preview
+                        && preview.getImage().getWidth() > 0);
+                fx(() -> { snapshot(guest, "conversa-na-cachoeira"); return null; });
+                host.close();
+                awaitFx(() -> guest.getScene().lookup("#secretCreate") != null && feed.getItems().isEmpty());
+            } finally { fx(() -> { app.stop(); main.close(); return null; }); }
+        }
+    }
+
     @Test void voiceRemainsUnavailableWhenServerHasNoTurnConfiguration() throws Exception {
         try (var host = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start()) {
             var app = new ChatApp();
@@ -99,6 +274,23 @@ class ChatAppTest {
                 });
                 awaitFx(() -> !caller.getScene().lookup("#voiceCall").isDisabled());
                 fx(() -> {
+                    var scene = caller.getScene();
+                    assertTrue(scene.lookup("#participantCard").isVisible());
+                    assertEquals("@Beto", ((Label) scene.lookup("#participantAccount")).getText());
+                    assertEquals("B", ((Label) scene.lookup(".participant-initials")).getText());
+                    var composer = (TextArea) scene.lookup("#composer");
+                    var mention = (Button) scene.lookup("#mentionParticipant");
+                    assertTrue(mention.getAccessibleText().contains("@Beto"));
+                    composer.setText("Oi amigo, tudo bem?");
+                    composer.selectRange(3, 8);
+                    mention.fire();
+                    assertEquals("Oi @Beto, tudo bem?", composer.getText());
+                    composer.positionCaret(composer.getLength());
+                    mention.fire();
+                    assertEquals("Oi @Beto, tudo bem? @Beto ", composer.getText());
+                    assertEquals("Beto", ((ListView<?>) scene.lookup("#participants")).getSelectionModel().getSelectedItem());
+                    assertFalse(((ListView<?>) scene.lookup("#messages")).getItems().toString().contains("Oi @Beto"));
+                    composer.clear();
                     ((Button) caller.getScene().lookup("#voiceCall")).fire();
                     assertEquals("Cancelar", ((Button) caller.getScene().lookup("#voiceEnd")).getText());
                     snapshot(caller, "voice-ringing-small");
@@ -179,6 +371,154 @@ class ChatAppTest {
         return stage;
     }
 
+    private static Stage privateWindow(Stage owner) {
+        return javafx.stage.Window.getWindows().stream()
+                .filter(window -> window instanceof Stage child && child.getOwner() == owner
+                        && child.getScene().lookup("#directInbox") != null)
+                .map(Stage.class::cast).findFirst().orElse(null);
+    }
+
+    private static PixelBackdrop conversationBackdrop(Stage stage, String messagesId, PixelBackdrop.View expectedView) {
+        var scene = stage.getScene();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
+        var background = assertInstanceOf(PixelBackdrop.class, scene.lookup("#pixelBackdrop"));
+        assertEquals(expectedView, background.view());
+        assertTrue(background.isMouseTransparent());
+        var feed = assertInstanceOf(ListView.class, scene.lookup(messagesId));
+        var bounds = feed.localToScene(feed.getBoundsInLocal());
+        var center = background.sceneToLocal(bounds.getCenterX(), bounds.getCenterY());
+        assertTrue(background.contains(center), "A paisagem deve cobrir a área onde as mensagens aparecem");
+        return background;
+    }
+
+    @Test void recipientReadsTheirOfflinePrivateMessageAfterRestartThroughTheApp() throws Exception {
+        var database = temporary.resolve("private-accounts");
+        String text = "Oi, Marina!\nTe encontro no cais às oito.";
+        try (var host = ChatServer.localAccounts(database, 0).start(); var accounts = new AccountAccess()) {
+            String address = "http://localhost:" + host.port();
+            var registered = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            saveExamplePhoto(host.port(), registered.token());
+            accounts.logout(address, registered.token());
+            var app = new ChatApp();
+            Stage owner = loginForVoice(app, host.port(), "Pedro");
+            try {
+                fx(() -> { ((Button) owner.getScene().lookup("#openDirectInbox")).fire(); return null; });
+                awaitFx(() -> privateWindow(owner) != null);
+                var inbox = fx(() -> privateWindow(owner));
+                var background = fx(() -> conversationBackdrop(inbox, "#directMessages", PixelBackdrop.View.DIRECT));
+                if (WindowsTitleBar.animationsEnabled()) {
+                    long before = fx(background::frameCount);
+                    awaitFx(() -> background.frameCount() > before);
+                }
+                fx(() -> {
+                    assertEquals(WindowsTitleBar.animationsEnabled(), background.isRunning());
+                    inbox.hide();
+                    assertFalse(background.isRunning(), "Fechar a janela do privado deve pausar a animação");
+                    ((Button) owner.getScene().lookup("#openDirectInbox")).fire();
+                    assertSame(inbox, privateWindow(owner));
+                    assertEquals(WindowsTitleBar.animationsEnabled(), background.isRunning());
+                    ((TextField) inbox.getScene().lookup("#directRecipient")).setText("@marina");
+                    ((Button) inbox.getScene().lookup("#directSearch")).fire();
+                    return null;
+                });
+                awaitFx(() -> inbox.getScene().lookup("#directAddFriend") != null);
+                fx(() -> {
+                    ((Button) inbox.getScene().lookup("#directAddFriend")).fire();
+                    return null;
+                });
+                awaitFx(() -> !((ListView<?>) inbox.getScene().lookup("#directFriends")).getItems().isEmpty());
+                fx(() -> {
+                    ((ListView<?>) inbox.getScene().lookup("#directFriends")).getSelectionModel().select(0);
+                    return null;
+                });
+                awaitFx(() -> !inbox.getScene().lookup("#directComposer").isDisabled());
+                fx(() -> {
+                    var editor = (TextArea) inbox.getScene().lookup("#directComposer");
+                    String overLimit = "🌊".repeat(2001);
+                    editor.setText(overLimit);
+                    assertTrue(inbox.getScene().lookup("#directSend").isDisabled());
+                    pressEnter(editor, false);
+                    assertEquals(overLimit, editor.getText());
+
+                    editor.setText("Oi, Marina! Aqui vai uma pausa. Te encontro no cais às oito.");
+                    editor.selectRange("Oi, Marina!".length(), editor.getText().indexOf("Te encontro"));
+                    pressEnter(editor, true);
+                    assertEquals(text, editor.getText());
+                    assertEquals("Oi, Marina!\n".length(), editor.getCaretPosition());
+                    assertFalse(inbox.getScene().lookup("#directSend").isDisabled());
+                    pressEnter(editor, false);
+                    return null;
+                });
+                awaitFx(() -> ((ListView<?>) inbox.getScene().lookup("#directMessages")).getItems().stream()
+                        .anyMatch(item -> item instanceof DirectChat.Message dm && text.equals(dm.text())));
+                fx(() -> {
+                    assertEquals("", ((TextArea) inbox.getScene().lookup("#directComposer")).getText());
+                    assertFalse(((ListView<?>) owner.getScene().lookup("#messages")).getItems().toString().contains(text));
+                    ((Button) owner.getScene().lookup("#signOut")).fire();
+                    assertNull(privateWindow(owner), "Sair da conta deve fechar o privado");
+                    assertFalse(background.isRunning(), "A animação do privado deve parar ao sair da conta");
+                    return null;
+                });
+            } finally { fx(() -> { app.stop(); owner.close(); return null; }); }
+        }
+
+        try (var host = ChatServer.localAccounts(database, 0).start()) {
+            var app = new ChatApp();
+            var owner = fx(() -> {
+                var stage = new Stage();
+                app.start(stage);
+                fillAccount(stage, "Marina", PASSWORD, host.port(), false);
+                return stage;
+            });
+            try {
+                awaitFx(() -> owner.getScene().lookup("#openDirectInbox") instanceof Button button
+                        && button.getText().contains("(1)"));
+                fx(() -> { ((Button) owner.getScene().lookup("#openDirectInbox")).fire(); return null; });
+                awaitFx(() -> privateWindow(owner) != null);
+                var inbox = fx(() -> privateWindow(owner));
+                var scene = inbox.getScene();
+                awaitFx(() -> !((ListView<?>) scene.lookup("#directThreads")).getItems().isEmpty());
+                fx(() -> { ((ListView<?>) scene.lookup("#directThreads")).getSelectionModel().select(0); return null; });
+                awaitFx(() -> ((ListView<?>) scene.lookup("#directMessages")).getItems().stream()
+                        .anyMatch(item -> item instanceof DirectChat.Message dm && dm.sender().equals("Pedro")
+                                && dm.recipient().equals("Marina") && text.equals(dm.text())));
+                fx(() -> {
+                    assertEquals(1, ((ListView<?>) scene.lookup("#directMessages")).getItems().size(),
+                            "O histórico deve conter apenas o envio confirmado com Enter");
+                    snapshot(inbox, "privado-recebido");
+                    var editor = (TextArea) scene.lookup("#directComposer");
+                    editor.setText("Combinado, Pedro!\nQuando chegar, me avisa por aqui.");
+                    editor.end();
+                    editor.requestFocus();
+                    snapshot(inbox, "envio-no-privado");
+                    pressEnter(editor, false);
+                    return null;
+                });
+                awaitFx(() -> ((ListView<?>) scene.lookup("#directMessages")).getItems().stream()
+                        .anyMatch(item -> item instanceof DirectChat.Message dm && dm.sender().equals("Marina")
+                                && dm.text().startsWith("Combinado, Pedro!")));
+                awaitFx(() -> showsAvatar(inbox, "#directMessages", "Marina", true)
+                        && showsAvatar(inbox, "#directMessages", "Pedro", false));
+                fx(() -> {
+                    conversationBackdrop(inbox, "#directMessages", PixelBackdrop.View.DIRECT);
+                    snapshot(inbox, "conversa-privada");
+                    ((Button) owner.getScene().lookup("#editProfilePhoto")).fire();
+                    return null;
+                });
+                var photoEditor = fx(() -> profileEditorStage(owner));
+                awaitFx(() -> !photoEditor.getScene().lookup("#profilePhotoRemove").isDisabled());
+                fx(() -> {
+                    snapshot(photoEditor, "foto-de-perfil");
+                    ((Button) photoEditor.getScene().lookup("#profilePhotoRemove")).fire();
+                    ((Button) photoEditor.getScene().lookup("#profilePhotoSave")).fire();
+                    return null;
+                });
+                awaitFx(() -> !photoEditor.isShowing() && showsAvatar(inbox, "#directMessages", "Marina", false));
+            } finally { fx(() -> { app.stop(); owner.close(); return null; }); }
+        }
+    }
+
     private static final class UiVoiceEngine implements VoiceEngine {
         private boolean muted;
         private boolean closed;
@@ -198,6 +538,9 @@ class ChatAppTest {
             Consumer<Frame> viewer;
             Screen shared;
             boolean stopped;
+            boolean sharingAudio;
+            boolean listeningToScreen;
+            boolean microphoneMuted;
             @Override public void start(VoiceConfig config, Consumer<String> signals, Consumer<String> states) {
                 this.states = states;
                 states.accept("connected");
@@ -205,11 +548,17 @@ class ChatAppTest {
             @Override public CompletableFuture<List<Screen>> screens() {
                 return CompletableFuture.completedFuture(List.of(new Screen(7, "Monitor 1"), new Screen(9, "Monitor 2")));
             }
-            @Override public void startScreen(Screen screen) { shared = screen; states.accept("screenstarted"); }
+            @Override public boolean supportsScreenAudio() { return true; }
+            @Override public void startScreen(Screen screen, boolean includeAudio) {
+                shared = screen;
+                sharingAudio = includeAudio;
+                states.accept("screenstarted");
+            }
             @Override public void stopScreen() { stopped = true; states.accept("screenstopped"); }
             @Override public void onScreenFrame(Consumer<Frame> next) { viewer = next; }
+            @Override public void listenToScreenAudio(boolean listen) { listeningToScreen = listen; }
             @Override public void signal(String signal) {}
-            @Override public void setMuted(boolean muted) {}
+            @Override public void setMuted(boolean muted) { microphoneMuted = muted; }
             @Override public void close() {}
         }
         var media = new Media();
@@ -234,18 +583,37 @@ class ChatAppTest {
         try {
             fx(() -> { ((Button) panel.lookup("#screenShare")).fire(); return null; });
             fx(() -> {
-                var dialog = javafx.stage.Window.getWindows().stream().map(w -> w.getScene().getRoot())
-                        .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
-                        .filter(d -> "screenPicker".equals(d.getId())).findFirst().orElseThrow();
+                var dialog = screenPicker();
+                var audio = (CheckBox) dialog.lookup("#screenIncludeAudio");
+                assertEquals("Incluir áudio do computador", audio.getText());
+                assertFalse(audio.isSelected());
+                audio.fire();
+                ((Button) dialog.lookupButton(ButtonType.CANCEL)).fire();
                 assertNull(media.shared);
+                ((Button) panel.lookup("#screenShare")).fire();
+                return null;
+            });
+            fx(() -> {
+                var dialog = screenPicker();
+                var audio = (CheckBox) dialog.lookup("#screenIncludeAudio");
+                assertFalse(audio.isSelected());
+                audio.fire();
                 ((ComboBox<?>) dialog.lookup(".combo-box")).getSelectionModel().select(1);
                 ((Button) dialog.lookupButton(ButtonType.OK)).fire();
                 assertEquals(new VoiceEngine.Screen(9, "Monitor 2"), media.shared);
+                assertTrue(media.sharingAudio);
+                voice.receive(new Event("callerror", commands.getFirst().id(), "Beto",
+                        "Aviso de voz", null, null, null, null));
+                media.states.accept("screenaudiofailed");
                 media.states.accept("remotescreenstarted");
                 return null;
             });
             var stage = fx(() -> {
                 assertEquals("Parar compartilhamento", ((Button) panel.lookup("#screenShare")).getText());
+                var status = ((Label) panel.lookup("#voiceStatus")).getText();
+                assertTrue(status.contains("A transmissão de tela continua sem o áudio do computador."));
+                assertTrue(status.contains("Aviso de voz"));
+                assertFalse(media.listeningToScreen);
                 ((Button) panel.lookup("#screenWatch")).fire();
                 assertNotNull(media.viewer);
                 var frame = new byte[4 * 4];
@@ -261,6 +629,24 @@ class ChatAppTest {
             fx(() -> {
                 ((ToggleButton) stage.getScene().lookup("#screenOriginal")).fire();
                 assertEquals(2, ((javafx.scene.image.ImageView) stage.getScene().lookup("#screenImage")).getFitWidth());
+                var listen = (ToggleButton) stage.getScene().lookup("#screenListenAudio");
+                assertFalse(listen.isSelected());
+                assertFalse(media.listeningToScreen);
+                listen.fire();
+                assertTrue(media.listeningToScreen);
+                listen.fire();
+                assertFalse(media.listeningToScreen);
+                assertFalse(media.microphoneMuted);
+                listen.fire();
+                stage.close();
+                assertFalse(media.listeningToScreen);
+                ((Button) panel.lookup("#screenWatch")).fire();
+                assertFalse(media.listeningToScreen);
+                var reopened = javafx.stage.Window.getWindows().stream().filter(Stage.class::isInstance)
+                        .map(Stage.class::cast).filter(windowStage -> stage.getTitle().equals(windowStage.getTitle()))
+                        .findFirst().orElseThrow();
+                ((ToggleButton) reopened.getScene().lookup("#screenListenAudio")).fire();
+                assertTrue(media.listeningToScreen);
                 ((Button) panel.lookup("#screenShare")).fire();
                 assertTrue(media.stopped);
                 media.states.accept("remotescreenstopped");
@@ -269,11 +655,76 @@ class ChatAppTest {
             fx(() -> {
                 assertFalse(stage.isShowing());
                 assertNull(media.viewer);
+                assertFalse(media.listeningToScreen);
+                assertFalse(javafx.stage.Window.getWindows().stream().filter(Stage.class::isInstance)
+                        .map(Stage.class::cast).anyMatch(windowStage -> stage.getTitle().equals(windowStage.getTitle())));
                 assertFalse(panel.lookup("#screenWatch").isVisible());
                 assertEquals("Compartilhar tela", ((Button) panel.lookup("#screenShare")).getText());
+                var status = ((Label) panel.lookup("#voiceStatus")).getText();
+                assertFalse(status.contains("áudio do computador"));
+                assertTrue(status.contains("Aviso de voz"));
+                ((Button) panel.lookup("#screenShare")).fire();
+                return null;
+            });
+            fx(() -> {
+                var dialog = screenPicker();
+                assertFalse(((CheckBox) dialog.lookup("#screenIncludeAudio")).isSelected());
+                ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                assertEquals(new VoiceEngine.Screen(7, "Monitor 1"), media.shared);
+                assertFalse(media.sharingAudio);
                 return null;
             });
         } finally { fx(() -> { voice.connection(false, false); window.close(); return null; }); }
+    }
+
+    @Test void pastedInviteShowsDestinationAndJoinsTheInvitersChannel() throws Exception {
+        try (var host = ChatServer.localAccounts(temporary.resolve("convites"), 0).start()) {
+            var alice = new ChatApp();
+            var guest = new ChatApp();
+            Stage sender = loginForVoice(alice, host.port(), "Marina");
+            Stage receiver = fx(() -> { var window = new Stage(); guest.start(window); return window; });
+            try {
+                fx(() -> {
+                    ((TextField) sender.getScene().lookup("#channelName")).setText("amigos");
+                    ((Button) sender.getScene().lookup("#createChannel")).fire();
+                    return null;
+                });
+                awaitFx(() -> "#amigos".equals(((Label) sender.getScene().lookup("#channelHeading")).getText())
+                        && !sender.getScene().lookup("#copyInvite").isDisabled());
+                fx(() -> {
+                    ((Button) sender.getScene().lookup("#copyInvite")).fire();
+                    var scene = receiver.getScene();
+                    ((ToggleButton) scene.lookup("#registerTab")).fire();
+                    var password = (PasswordField) scene.lookup("#password");
+                    var useInvite = (Button) scene.lookup("#pasteInvite");
+                    var address = (TextField) ((TitledPane) scene.lookup("#serverOptions")).getContent().lookup("#server");
+                    String priorAddress = address.getText();
+                    password.setText("anterior");
+                    useInvite.fire();
+                    assertTrue(password.getText().isEmpty());
+                    assertEquals("Convite para #amigos em localhost:" + host.port(),
+                            ((Label) scene.lookup("#inviteDestination")).getText());
+                    snapshot(receiver, "convite-recebido");
+                    useInvite.fire();
+                    assertEquals(priorAddress, address.getText());
+                    assertFalse(scene.lookup("#inviteDestination").isVisible());
+                    useInvite.fire();
+                    ((TextField) scene.lookup("#username")).setText("Convidada");
+                    password.setText(PASSWORD);
+                    ((Button) scene.lookup("#join")).fire();
+                    return null;
+                });
+                awaitFx(() -> receiver.getScene().lookup("#channelHeading") instanceof Label channel
+                        && "#amigos".equals(channel.getText())
+                        && ((ListView<?>) receiver.getScene().lookup("#participants")).getItems().contains("Marina"));
+            } finally { fx(() -> { guest.stop(); alice.stop(); receiver.close(); sender.close(); return null; }); }
+        }
+    }
+
+    private static DialogPane screenPicker() {
+        return javafx.stage.Window.getWindows().stream().map(window -> window.getScene().getRoot())
+                .filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                .filter(dialog -> "screenPicker".equals(dialog.getId())).findFirst().orElseThrow();
     }
 
     @Test void connectionNoticeIsReachableAtMinimumWindowSize() throws Exception {
@@ -317,10 +768,12 @@ class ChatAppTest {
     }
     @Test void loginComposeAndReceiveThroughRealControls() throws Exception {
         var events = new CopyOnWriteArrayList<Event>();
+        String greeting = "Olá, pessoal!\nQuem vai ao cais hoje?";
         try (var server = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start(); var peer = new ChatConnection(events::add, state -> {});
              var accounts = new AccountAccess()) {
             String address = "ws://localhost:" + server.port();
             var peerSession = accounts.authenticate(address, "Pessoa", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            saveExamplePhoto(server.port(), peerSession.token());
             peer.connect(address, peerSession.username(), peerSession.token());
             var app = new ChatApp();
             Stage stage = fx(() -> { var window = new Stage(); app.start(window); return window; });
@@ -347,10 +800,18 @@ class ChatAppTest {
                 fx(() -> {
                     var send = (Button) stage.getScene().lookup("#send");
                     assertNotNull(send); assertTrue(send.isDisabled());
-                    ((TextArea) stage.getScene().lookup("#composer")).setText("Olá pela interface 👋");
-                    send.fire(); return null;
+                    var editor = (TextArea) stage.getScene().lookup("#composer");
+                    editor.setText(greeting.replace("\n", ""));
+                    editor.positionCaret("Olá, pessoal!".length());
+                    pressEnter(editor, true);
+                    assertEquals(greeting, editor.getText());
+                    assertEquals("Olá, pessoal!\n".length(), editor.getCaretPosition());
+                    assertFalse(send.isDisabled());
+                    pressEnter(editor, false);
+                    assertEquals("", editor.getText());
+                    return null;
                 });
-                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "message".equals(e.type()) && "Olá pela interface 👋".equals(e.text())));
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "message".equals(e.type()) && greeting.equals(e.text())));
                 peer.send("Resposta recebida!");
                 boolean received = false;
                 while (!received && System.nanoTime() < end) {
@@ -395,8 +856,24 @@ class ChatAppTest {
                     ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("porto"); return null;
                 });
                 awaitFx(() -> "#porto".equals(((Label) stage.getScene().lookup("#channelHeading")).getText()));
-                fx(() -> { ((TextArea) stage.getScene().lookup("#composer")).setText("Tudo certo por aqui. Mar tranquilo! 🌊"); ((Button) stage.getScene().lookup("#send")).fire(); return null; });
+                assertEquals(List.of(greeting), events.stream().filter(e -> "message".equals(e.type())
+                        && "TesteUI".equals(e.name()) && "geral".equals(e.channel())).map(Event::text).toList());
+                fx(() -> {
+                    var editor = (TextArea) stage.getScene().lookup("#composer");
+                    editor.setText("Tudo certo por aqui. Mar tranquilo! 🌊");
+                    editor.end();
+                    editor.requestFocus();
+                    snapshot(stage, "envio-no-canal");
+                    ((Button) stage.getScene().lookup("#send")).fire();
+                    return null;
+                });
                 ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "message".equals(e.type()) && "Tudo certo por aqui. Mar tranquilo! 🌊".equals(e.text())));
+                String reply = "Ótimo! A gente se encontra perto do farol.";
+                peer.send(reply);
+                awaitFx(() -> ((ListView<?>) stage.getScene().lookup("#messages")).getItems().stream()
+                        .anyMatch(item -> item instanceof ChatApp.Line line && reply.equals(line.text())));
+                awaitFx(() -> showsAvatar(stage, "#messages", "Pessoa", true)
+                        && showsAvatar(stage, "#messages", "TesteUI", false));
                 fx(() -> { snapshot(stage, "conversation"); stage.setWidth(900); stage.setHeight(720); return null; });
                 fx(() -> { snapshot(stage, "conversation-small");
                     var button = (Button) stage.getScene().lookup("#send");
@@ -437,8 +914,7 @@ class ChatAppTest {
                     assertEquals("Texto recuperável", javafx.scene.input.Clipboard.getSystemClipboard().getString());
                     return null;
                 });
-                var backdrop = fx(() -> (PixelBackdrop) stage.getScene().lookup("#pixelBackdrop"));
-                assertEquals(PixelBackdrop.View.CHAT, fx(backdrop::view));
+                var backdrop = fx(() -> conversationBackdrop(stage, "#messages", PixelBackdrop.View.CHAT));
                 assertNull(fx(() -> stage.getScene().lookup("#motionToggle")));
                 boolean animate = WindowsTitleBar.animationsEnabled();
                 assertEquals(animate, fx(backdrop::isRunning));
@@ -463,15 +939,107 @@ class ChatAppTest {
         }
     }
 
+    private static MenuItem messageAction(Stage stage, String selector, String action) {
+        stage.getScene().getRoot().applyCss(); stage.getScene().getRoot().layout();
+        ((Button) stage.getScene().lookup(selector)).fire();
+        var menu = javafx.stage.Window.getWindows().stream()
+                .filter(w -> w instanceof ContextMenu c && c.getOwnerWindow() == stage)
+                .map(w -> (ContextMenu) w).findFirst().orElseThrow();
+        var item = menu.getItems().stream().filter(entry -> action.equals(entry.getText())).findFirst().orElseThrow();
+        menu.hide();
+        return item;
+    }
+
+    @Test void findsReceivedMessagesByTextAndAuthorWithinTheCurrentChannel() throws Exception {
+        var received = new CopyOnWriteArrayList<Event>();
+        try (var host = ChatServer.localAccounts(temporary.resolve("search.db"), 0).start();
+             var peer = new ChatConnection(received::add, state -> {});
+             var accounts = new AccountAccess()) {
+            String address = "ws://localhost:" + host.port();
+            var account = accounts.authenticate(address, "Veleiro", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            peer.connect(address, account.username(), account.token());
+            ChatConnectionTest.await(() -> received.stream().anyMatch(event -> "welcome".equals(event.type())));
+            var app = new ChatApp();
+            var stage = fx(() -> {
+                var window = new Stage();
+                app.start(window);
+                window.setWidth(900);
+                fillAccount(window, "Coral", PASSWORD, host.port(), true);
+                return window;
+            });
+            try {
+                awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled());
+                String first = peer.send("Conversa na praia");
+                peer.send("Foto da PRAIA amanhã");
+                var scene = stage.getScene();
+                awaitFx(() -> ((ListView<?>) scene.lookup("#messages")).getItems().toString().contains("Foto da PRAIA amanhã"));
+                fx(() -> {
+                    var composer = (TextArea) scene.lookup("#composer");
+                    composer.setText("Meu rascunho");
+                    composer.requestFocus();
+                    fireKey(composer, javafx.scene.input.KeyCode.F, true);
+                    var search = (ChannelSearch) scene.lookup("#channelSearch");
+                    assertTrue(search.isVisible());
+                    var query = (TextField) scene.lookup("#searchQuery");
+                    var count = (Label) scene.lookup("#searchCount");
+                    query.setText("praia");
+                    assertEquals("2 de 2", count.getText());
+                    assertEquals("Foto da PRAIA amanhã", search.currentMatch().get().text());
+                    snapshot(stage, "busca-no-canal");
+                    ((Button) scene.lookup("#previousMatch")).fire();
+                    assertEquals(first, search.currentMatch().get().id());
+                    assertEquals("1 de 2", count.getText());
+                    ((Button) scene.lookup("#nextMatch")).fire();
+                    assertEquals("2 de 2", count.getText());
+                    query.setText("@veleiRo");
+                    assertEquals("2 de 2", count.getText());
+                    query.setText("termo ausente");
+                    assertEquals("Nenhum resultado", count.getText());
+                    assertTrue(scene.lookup("#nextMatch").isDisabled());
+                    fireKey(query, javafx.scene.input.KeyCode.ESCAPE, false);
+                    assertFalse(search.isVisible());
+                    assertEquals("Meu rascunho", composer.getText());
+                    ((Button) scene.lookup("#findMessages")).fire();
+                    query.setText("praia");
+                    return null;
+                });
+                var reference = received.stream().filter(e -> first.equals(e.id()) && "message".equals(e.type()))
+                        .map(Event::session).findFirst().orElseThrow();
+                peer.deleteMessage(reference, "geral");
+                awaitFx(() -> "1 de 1".equals(((Label) scene.lookup("#searchCount")).getText()));
+                fx(() -> {
+                    ((TextField) scene.lookup("#channelName")).setText("ilha");
+                    ((Button) scene.lookup("#createChannel")).fire();
+                    return null;
+                });
+                awaitFx(() -> "#ilha".equals(((Label) scene.lookup("#channelHeading")).getText()));
+                fx(() -> {
+                    assertFalse(scene.lookup("#channelSearch").isVisible());
+                    ((Button) scene.lookup("#findMessages")).fire();
+                    var query = (TextField) scene.lookup("#searchQuery");
+                    assertTrue(query.getText().isEmpty());
+                    query.setText("praia");
+                    assertEquals("Nenhum resultado", ((Label) scene.lookup("#searchCount")).getText());
+                    return null;
+                });
+            } finally { fx(() -> { app.stop(); stage.close(); return null; }); }
+        }
+    }
+
+    private static void fireKey(javafx.scene.Node target, javafx.scene.input.KeyCode key, boolean control) {
+        target.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", key,
+                false, control, false, false));
+    }
+
+    private static void pressEnter(TextArea editor, boolean shift) {
+        editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, shift, false, false, false));
+        editor.fireEvent(new KeyEvent(KeyEvent.KEY_TYPED, "\r", "", KeyCode.UNDEFINED, shift, false, false, false));
+        editor.fireEvent(new KeyEvent(KeyEvent.KEY_RELEASED, "", "", KeyCode.ENTER, shift, false, false, false));
+    }
+
     private static void chooseDelete(Stage stage, String decision) throws Exception {
         fx(() -> {
-            stage.getScene().getRoot().applyCss(); stage.getScene().getRoot().layout();
-            ((Button) stage.getScene().lookup(".message-actions")).fire();
-            var menu = javafx.stage.Window.getWindows().stream()
-                    .filter(w -> w instanceof ContextMenu c && c.getOwnerWindow() == stage)
-                    .map(w -> (ContextMenu) w).findFirst().orElseThrow();
-            var erase = menu.getItems().stream().filter(item -> "Apagar mensagem…".equals(item.getText())).findFirst().orElseThrow();
-            menu.hide();
+            var erase = messageAction(stage, ".own .message-actions", "Apagar mensagem…");
             Platform.runLater(erase::fire);
             return null;
         });
@@ -483,6 +1051,96 @@ class ChatAppTest {
             ((Button) dialog.lookupButton(selected)).fire();
             return null;
         });
+    }
+
+    @Test void replyPreservesDraftAndChannelAndSendsReadableQuoteToPeer() throws Exception {
+        var events = new CopyOnWriteArrayList<Event>();
+        try (var host = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start();
+             var peer = new ChatConnection(events::add, state -> {});
+             var accounts = new AccountAccess()) {
+            String address = "ws://localhost:" + host.port();
+            var session = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            peer.connect(address, session.username(), session.token());
+            var app = new ChatApp();
+            var stage = loginForVoice(app, host.port(), "Teo");
+            try {
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "welcome".equals(e.type())));
+                String text = "O encontro na praia está marcado para as oito? 🌊\n"
+                        + "Eu passo primeiro na padaria para buscar café e depois encontro vocês no calçadão.";
+                String excerpt = "O encontro na praia está marcado para as oito? 🌊 Eu passo primeiro na padaria para buscar café e de…";
+                String prefix = "> @Marina · " + excerpt + "\n\n";
+                String body = "Vou chegar às oito.";
+                peer.send(text);
+                awaitFx(() -> ((ListView<?>) stage.getScene().lookup("#messages")).getItems().stream()
+                        .anyMatch(item -> item instanceof ChatApp.Line line && text.equals(line.text())));
+                fx(() -> {
+                    var field = (TextArea) stage.getScene().lookup("#composer");
+                    messageAction(stage, ".message-actions", "Responder").fire();
+                    assertSame(field, stage.getScene().getFocusOwner());
+                    assertTrue(stage.getScene().lookup("#send").isDisabled(), "Só a citação não deve ser enviada");
+                    field.setText(body);
+                    ((Button) stage.getScene().lookup("#cancelReply")).fire();
+                    assertEquals(body, field.getText());
+                    assertFalse(stage.getScene().lookup("#replyPreview").isManaged());
+                    messageAction(stage, ".message-actions", "Responder").fire();
+                    assertEquals(body, field.getText());
+                    field.setText("a".repeat(2000 - prefix.codePointCount(0, prefix.length())));
+                    assertEquals("2000 / 2000", ((Label) stage.getScene().lookup("#messageCounter")).getText());
+                    assertFalse(stage.getScene().lookup("#send").isDisabled());
+                    field.appendText("b");
+                    assertTrue(stage.getScene().lookup("#send").isDisabled());
+                    field.setText(body);
+                    ((TextField) stage.getScene().lookup("#channelName")).setText("porto");
+                    ((Button) stage.getScene().lookup("#createChannel")).fire();
+                    return null;
+                });
+                awaitFx(() -> "#porto".equals(((Label) stage.getScene().lookup("#channelHeading")).getText())
+                        && !stage.getScene().lookup("#channels").isDisabled());
+                fx(() -> {
+                    assertFalse(stage.getScene().lookup("#replyPreview").isManaged());
+                    assertEquals("", ((TextArea) stage.getScene().lookup("#composer")).getText());
+                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("geral");
+                    return null;
+                });
+                awaitFx(() -> "#geral".equals(((Label) stage.getScene().lookup("#channelHeading")).getText())
+                        && !stage.getScene().lookup("#send").isDisabled());
+                fx(() -> {
+                    var field = (TextArea) stage.getScene().lookup("#composer");
+                    assertEquals(body, field.getText());
+                    assertTrue(stage.getScene().lookup("#replyPreview").isManaged());
+                    snapshot(stage, "resposta-no-canal");
+                    ((Button) stage.getScene().lookup("#send")).fire();
+                    assertEquals("", field.getText());
+                    assertFalse(stage.getScene().lookup("#replyPreview").isManaged());
+                    return null;
+                });
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "message".equals(e.type())
+                        && "Teo".equals(e.name()) && (prefix + body).equals(e.text())));
+                awaitFx(() -> stage.getScene().lookup(".own .message-actions") != null);
+                fx(() -> {
+                    assertEquals("@Marina", ((Label) stage.getScene().lookup(".own .quoted-author")).getText());
+                    assertEquals(excerpt, ((Label) stage.getScene().lookup(".own .quoted-excerpt")).getText());
+                    assertEquals(body, ((Label) stage.getScene().lookup(".own .message-text")).getText());
+                    snapshot(stage, "citacao-na-conversa");
+                    messageAction(stage, ".own .message-actions", "Copiar mensagem").fire();
+                    assertEquals(prefix + body, javafx.scene.input.Clipboard.getSystemClipboard().getString());
+                    messageAction(stage, ".own .message-actions", "Responder").fire();
+                    ((TextArea) stage.getScene().lookup("#composer")).setText("Encontro vocês lá!");
+                    ((Button) stage.getScene().lookup("#send")).fire();
+                    return null;
+                });
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "message".equals(e.type())
+                        && ("> @Teo · " + body + "\n\nEncontro vocês lá!").equals(e.text())));
+            } finally { fx(() -> { app.stop(); stage.close(); return null; }); }
+        }
+    }
+
+    @Test void ordinaryTextWithAQuoteOrAParagraphBreakStaysLiteral() {
+        assertNull(ChatApp.parseReply("> Uma citação comum\n\nMeu texto"));
+        assertNull(ChatApp.parseReply("> @Marina · exemplo\nsem linha em branco"));
+        assertNull(ChatApp.parseReply("Nota\n> @Marina · exemplo\n\nOutro parágrafo"));
+        assertNull(ChatApp.parseReply("> @Marina · " + "🌊".repeat(101) + "\n\nResposta"));
+        assertNull(ChatApp.parseReply("> @Marina · exemplo\n\n  "));
     }
 
     private static void awaitFx(Callable<Boolean> condition) throws Exception {

@@ -64,7 +64,7 @@ final class AttachmentRoutes {
         } finally { downloads.release(); }
     }
 
-    private static boolean validContent(Attachment type, byte[] data) {
+    static boolean validContent(Attachment type, byte[] data) {
         if (type == Attachment.MP4) {
             return data.length >= 16 && data[4] == 'f' && data[5] == 't' && data[6] == 'y' && data[7] == 'p';
         }

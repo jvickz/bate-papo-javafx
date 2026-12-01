@@ -13,7 +13,12 @@ import java.util.concurrent.Flow;
 final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
     private final CompletableFuture<byte[]> body = new CompletableFuture<>();
     private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    private final int limit;
     private Flow.Subscription subscription;
+
+    LimitedBody() { this(4096); }
+
+    LimitedBody(int limit) { this.limit = limit; }
 
     @Override public CompletionStage<byte[]> getBody() { return body; }
 
@@ -25,7 +30,7 @@ final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
     @Override public void onNext(List<ByteBuffer> buffers) {
         for (ByteBuffer buffer : buffers) {
             int remaining = buffer.remaining();
-            if (remaining > 4096 - bytes.size()) {
+            if (remaining > limit - bytes.size()) {
                 subscription.cancel();
                 body.completeExceptionally(new IOException("Resposta do servidor excessiva."));
                 return;

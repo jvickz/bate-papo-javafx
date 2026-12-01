@@ -30,7 +30,8 @@ class DirectIntegrationTest {
     @AfterEach void close() { server.close(); http.close(); }
 
     private HttpRequest request(String path, String token, Object body) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + path));
+        var req = HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + path))
+                .header(DirectChat.IMAGE_HISTORY_HEADER, "1");
         if (token != null) req.header("Authorization", "Bearer " + token);
         if (body != null) req.header("Content-Type", "application/json").POST(
                 HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body)));
@@ -50,6 +51,83 @@ class DirectIntegrationTest {
     }
 
     private DirectChat.Send send(String text) { return new DirectChat.Send(UUID.randomUUID().toString(), text); }
+
+    @Test void friendsAreFoundByAccountIdAndSavedOnlyForTheirOwner() throws Exception {
+        String marina = account("register", "Marina"), nico = account("register", "Nico");
+        run(401, "/direct/people/nico", null, null);
+        run(404, "/direct/people/Nic", marina, null);
+        run(400, "/direct/people/MARINA", marina, null);
+        assertEquals("Nico", run(200, "/direct/people/nIcO", marina, null).path("username").asText());
+        run(200, "/direct/friends/nico", marina, Map.of());
+        run(200, "/direct/friends/NICO", marina, Map.of());
+        assertTrue(run(200, "/direct/friends", nico, null).isEmpty());
+        assertTrue(run(200, "/direct/threads", marina, null).isEmpty());
+        server.close();
+        start();
+        marina = account("login", "marina");
+        var friends = run(200, "/direct/friends", marina, null);
+        assertEquals(1, friends.size());
+        assertEquals("Nico", friends.get(0).path("username").asText());
+    }
+
+    @Test void imagesStayPrivateAndOnlyOneRecipientRequestCanOpenAViewOnceImage() throws Exception {
+        String marina = account("register", "Marina"), nico = account("register", "Nico");
+        String luna = account("register", "Luna");
+        var output = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(3, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png", output);
+        byte[] png = output.toByteArray();
+        var normal = imageUpload(marina, png, false);
+        var once = imageUpload(marina, png, true);
+        var normalResponse = http.send(normal, HttpResponse.BodyHandlers.ofByteArray());
+        var onceResponse = http.send(once, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, normalResponse.statusCode());
+        assertEquals(200, onceResponse.statusCode());
+        long normalId = JSON.readTree(normalResponse.body()).path("id").longValue();
+        long onceId = JSON.readTree(onceResponse.body()).path("id").longValue();
+        var history = run(200, "/direct/messages/Marina", nico, null);
+        assertFalse(history.get(0).path("image").path("viewOnce").asBoolean());
+        assertTrue(history.get(1).path("image").path("viewOnce").asBoolean());
+        assertFalse(history.get(1).path("image").path("opened").asBoolean());
+        var legacy = HttpRequest.newBuilder(request("/direct/messages/Marina", nico, null),
+                (key, value) -> !key.equalsIgnoreCase(DirectChat.IMAGE_HISTORY_HEADER)).build();
+        var legacyHistory = JSON.readTree(http.send(legacy, HttpResponse.BodyHandlers.ofByteArray()).body());
+        assertFalse(legacyHistory.get(1).has("image"));
+        assertEquals("Imagem de visualização única", legacyHistory.get(1).path("text").asText());
+        String image = "/direct/images/" + onceId;
+        run(404, image, nico, null);
+        run(404, image, luna, Map.of());
+        run(404, image, marina, Map.of());
+        var first = http.sendAsync(request(image, nico, Map.of()), HttpResponse.BodyHandlers.ofByteArray());
+        var second = http.sendAsync(request(image, nico, Map.of()), HttpResponse.BodyHandlers.ofByteArray());
+        var a = first.get(10, TimeUnit.SECONDS);
+        var b = second.get(10, TimeUnit.SECONDS);
+        assertEquals(200, Math.min(a.statusCode(), b.statusCode()));
+        assertEquals(410, Math.max(a.statusCode(), b.statusCode()));
+        var winner = a.statusCode() == 200 ? a : b;
+        assertArrayEquals(png, winner.body());
+        assertEquals("no-store", winner.headers().firstValue("Cache-Control").orElseThrow());
+        var replay = http.send(once, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, replay.statusCode());
+        assertEquals(onceId, JSON.readTree(replay.body()).path("id").longValue());
+        assertTrue(JSON.readTree(replay.body()).path("image").path("opened").asBoolean());
+        server.close();
+        start();
+        nico = account("login", "nico");
+        run(410, image, nico, Map.of());
+        assertTrue(run(200, "/direct/messages/Marina", nico, null).get(1).path("image").path("opened").asBoolean());
+        var original = request("/direct/images/" + normalId, nico, null);
+        assertArrayEquals(png, http.send(original, HttpResponse.BodyHandlers.ofByteArray()).body());
+        assertArrayEquals(png, http.send(original, HttpResponse.BodyHandlers.ofByteArray()).body());
+        assertEquals(415, http.send(imageUpload(nico, new byte[]{1, 2}, false),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    private HttpRequest imageUpload(String token, byte[] png, boolean once) throws Exception {
+        return HttpRequest.newBuilder(request("/direct/images/Nico/" + UUID.randomUUID() + "?once=" + once, token, null),
+                (key, value) -> true).header("Content-Type", "image/png")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(png)).build();
+    }
 
     private HttpResponse<String> poll(String token, String tag) throws Exception {
         var req = HttpRequest.newBuilder(request("/direct/threads", token, null), (key, value) -> true);
