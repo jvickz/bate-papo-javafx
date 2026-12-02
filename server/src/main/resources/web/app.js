@@ -80,7 +80,6 @@
     registering = create;
     el("auth-view").dataset.mode = create ? "register" : "login";
     username.placeholder = create ? "3–24 letras, números ou _" : "Seu nome de usuário";
-    if (!create) el("registration-server").open = false;
     for (const [id, active] of [["login-tab", !create], ["register-tab", create]]) {
       el(id).setAttribute("aria-selected", String(active));
       el(id).tabIndex = active ? 0 : -1;
@@ -89,7 +88,7 @@
     password.autocomplete = create ? "new-password" : "current-password";
     el("auth-submit-label").textContent = create ? "Criar conta" : "Entrar";
     el("auth-help").hidden = !create;
-    el("auth-error").textContent = secure ? "" : "Abra o site por HTTPS para entrar com segurança.";
+    el("auth-error").textContent = secure ? "" : "Use uma conexão segura para entrar no Wavecove.";
     el("auth-submit").disabled = !secure;
   }
 
@@ -142,8 +141,15 @@
       });
       const data = await result.json().catch(() => ({}));
       if (!result.ok) {
-        if (request === loginRequest) el("auth-error").textContent = typeof data.error === "string" ? data.error :
-          "O acesso às contas está indisponível. Tente novamente em instantes.";
+        if (request === loginRequest) {
+          const accountErrors = {
+            400: "Confira o nome de usuário e a senha.",
+            401: "Usuário ou senha incorretos.",
+            409: "Esse usuário já está cadastrado.",
+            429: "Muitas tentativas. Aguarde um minuto e tente novamente."
+          };
+          el("auth-error").textContent = accountErrors[result.status] || "O acesso às contas está indisponível. Tente novamente em instantes.";
+        }
         return;
       }
       if (typeof data.username !== "string" || !namePattern.test(data.username) || data.username.toLowerCase() !== name.toLowerCase() ||
@@ -160,7 +166,7 @@
       document.body.classList.add("in-chat");
       connect();
     } catch {
-      if (request === loginRequest) el("auth-error").textContent = "Não foi possível acessar o servidor. Tente novamente.";
+      if (request === loginRequest) el("auth-error").textContent = "Não foi possível concluir o acesso. Tente novamente.";
     } finally {
       clearTimeout(timeout);
       if (request === loginRequest) { loginRequest = null; busyAuth(false); }

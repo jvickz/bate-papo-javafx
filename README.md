@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.14.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.14.1.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -106,10 +106,11 @@ Requer acesso à internet no primeiro preparo. No PowerShell, na pasta do projet
 O script inicia um banco de contas local em `%LOCALAPPDATA%\Wavecove\server`. Para usar PostgreSQL, configure `DATABASE_URL` no ambiente do servidor. Em outro terminal, abra o cliente:
 
 ```powershell
+$env:BATEPAPO_SERVER = "http://localhost:8080"
 .\scripts\start-client.ps1
 ```
 
-Nas opções de conexão, use `ws://localhost:8080` e cadastre uma conta diferente em cada janela. Para fechar o servidor iniciado no terminal, use Ctrl+C. Nenhum script muda a política de execução do Windows.
+Cadastre uma conta diferente em cada janela para testar o servidor local. Para fechar o servidor iniciado no terminal, use Ctrl+C. Nenhum script muda a política de execução do Windows.
 
 As ferramentas ficam no cache do usuário `%LOCALAPPDATA%\BatePapo\build-tools`, sem alteração global do PATH ou JAVA_HOME. O bootstrap verifica SHA-256 do JDK e SHA-512 do Maven. Dependências são resolvidas pelo Maven Central.
 

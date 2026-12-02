@@ -61,16 +61,6 @@
   margin-top: 14px; min-height: 35px; border-radius: 7px;
 }
 .auth-shell #open-secret-room:hover { background: #33563a; }
-.auth-shell #registration-server {
-  display: block; margin-top: 14px; background: rgba(11,27,46,.30);
-  border: 1px solid rgba(161,208,224,.26); border-radius: 8px; color: #d7e8ed; font-size: 12px;
-}
-#registration-server summary { padding: 8px 11px; }
-#registration-server summary::marker { color: #98e9df; }
-.server-settings { border-top: 1px solid rgba(161,208,224,.26); padding: 12px; overflow-wrap: anywhere; }
-.server-settings strong { display: block; font-weight: 550; }
-.server-settings .quiet-button { margin-top: 8px; background: #152e42; color: #c6e6e9; border-color: #496e80; }
-#registration-health:not(:empty) { margin-top: 7px; }
 
 @media (max-width: 660px) {
   .auth-shell #registration-harbor { position: absolute; height: clamp(168px, 32svh, 265px); }

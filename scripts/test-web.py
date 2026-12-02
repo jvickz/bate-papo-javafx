@@ -175,10 +175,13 @@ def expect_harbor_still(page):
 
 def check_access_flow(page, url, screenshots, *, mobile):
     waterfall_requests = []
+    health_requests = []
 
     def track(request):
         if urlsplit(request.url).path in ("/waterfall.png", "/waterfall-atlas.png"):
             waterfall_requests.append(urlsplit(request.url).path)
+        if urlsplit(request.url).path == "/health":
+            health_requests.append(request.url)
 
     page.on("request", track)
     try:
@@ -190,6 +193,10 @@ def check_access_flow(page, url, screenshots, *, mobile):
             if mode == "register":
                 page.locator("#register-tab").click()
             check_harbor_scene(page, mode)
+            access = page.locator("#auth-view")
+            for text in ("servidor", "convite", url):
+                expect(access).not_to_contain_text(text, ignore_case=True)
+            expect(access.locator("input:not([type=hidden])")).to_have_count(2)
             page.emulate_media(reduced_motion="no-preference")
             expect_harbor_moving(page)
             page.emulate_media(reduced_motion="reduce")
@@ -199,6 +206,7 @@ def check_access_flow(page, url, screenshots, *, mobile):
         check_harbor_scene(page, "login")
         expect(page.locator("#auth-password")).to_have_attribute("autocomplete", "current-password")
         assert not waterfall_requests, f"O acesso carregou a arte da cachoeira: {waterfall_requests}"
+        assert not health_requests, "As telas de acesso consultaram o diagnóstico de conexão."
     finally:
         page.remove_listener("request", track)
         page.emulate_media(reduced_motion="no-preference")
@@ -206,6 +214,7 @@ def check_access_flow(page, url, screenshots, *, mobile):
     expect_harbor_moving(page)
     page.locator("#open-secret-room").click()
     expect(page.locator("#secret-room")).to_be_visible()
+    expect(page.locator("#room-join")).to_be_visible()
     expect(page.locator("#auth-view")).to_be_hidden()
     expect(page.locator("dialog[open]")).to_have_count(0)
     expect_harbor_still(page)

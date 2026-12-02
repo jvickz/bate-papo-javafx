@@ -1,4 +1,4 @@
-WAVECOVE 1.14 — WINDOWS x64
+WAVECOVE 1.14.1 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -12,9 +12,7 @@ WAVECOVE 1.14 — WINDOWS x64
    Depois use Entrar com esse usuário e senha, inclusive em outro computador.
    Se a conta já estiver aberta em outro computador, saia antes de trocar.
 
-3. Peça que a outra pessoa crie sua própria conta no mesmo servidor.
-   O padrão é https://bate-papo-java.onrender.com. Em Configurações do
-   servidor, você pode conferir o endereço e usar Verificar servidor.
+3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wavecove.
 
 4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Selecione o grupo e o canal na lateral. O responsável pelo grupo pode criar mais canais.
 

@@ -65,11 +65,9 @@ class ChatAppTest {
                 });
     }
 
-    private static void fillAccount(Stage stage, String name, String password, int port, boolean register) {
+    private static void fillAccount(Stage stage, String name, String password, boolean register) {
         ((ToggleButton) stage.getScene().lookup(register ? "#registerTab" : "#loginTab")).fire();
         ((TextField) stage.getScene().lookup("#username")).setText(name);
-        ((TextField) ((TitledPane) stage.getScene().lookup("#serverOptions")).getContent().lookup("#server"))
-                .setText("ws://localhost:" + port);
         ((PasswordField) stage.getScene().lookup("#password")).setText(password);
         ((Button) stage.getScene().lookup("#join")).fire();
     }
@@ -161,12 +159,10 @@ class ChatAppTest {
     @Test void secretRoomCanBeOpenedWithoutLoginAndErasesConversationOnDeparture() throws Exception {
         try (var relay = new ChatServer("unused-account-token-for-local-test", 0).start()) {
             String address = "ws://localhost:" + relay.port();
-            var app = new ChatApp();
+            var app = new ChatApp(address);
             Stage main = fx(() -> {
                 var window = new Stage();
                 app.start(window);
-                var options = (TitledPane) window.getScene().lookup("#serverOptions");
-                ((TextField) options.getContent().lookup("#server")).setText(address);
                 ((Button) window.getScene().lookup("#openSecretRoom")).fire();
                 return window;
             });
@@ -230,13 +226,13 @@ class ChatAppTest {
 
     @Test void voiceRemainsUnavailableWhenServerHasNoTurnConfiguration() throws Exception {
         try (var host = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start()) {
-            var app = new ChatApp();
+            var app = new ChatApp("ws://localhost:" + host.port());
             Stage stage = fx(() -> {
                 var window = new Stage();
                 app.start(window);
                 window.setWidth(900);
                 window.setHeight(720);
-                fillAccount(window, "TesteVoz", PASSWORD, host.port(), true);
+                fillAccount(window, "TesteVoz", PASSWORD, true);
                 return window;
             });
             try {
@@ -257,10 +253,10 @@ class ChatAppTest {
         var callers = new ArrayList<UiVoiceEngine>();
         var recipients = new ArrayList<UiVoiceEngine>();
         try (var host = VoiceTestServer.startAccounts(temporary.resolve("accounts.db"))) {
-            var alice = new ChatApp(() -> new UiVoiceEngine(callers));
-            var beto = new ChatApp(() -> new UiVoiceEngine(recipients));
-            Stage caller = loginForVoice(alice, host.port(), "Alice");
-            Stage recipient = loginForVoice(beto, host.port(), "Beto");
+            var alice = new ChatApp("ws://localhost:" + host.port(), () -> new UiVoiceEngine(callers));
+            var beto = new ChatApp("ws://localhost:" + host.port(), () -> new UiVoiceEngine(recipients));
+            Stage caller = loginForVoice(alice, "Alice");
+            Stage recipient = loginForVoice(beto, "Beto");
             try {
                 sharedGroup(caller, "Beto");
                 enterSharedGroup(recipient);
@@ -357,13 +353,13 @@ class ChatAppTest {
         }
     }
 
-    private static Stage loginForVoice(ChatApp app, int port, String name) throws Exception {
+    private static Stage loginForVoice(ChatApp app, String name) throws Exception {
         var stage = fx(() -> {
             var window = new Stage();
             app.start(window);
             window.setWidth(900);
             window.setHeight(720);
-            fillAccount(window, name, PASSWORD, port, true);
+            fillAccount(window, name, PASSWORD, true);
             return window;
         });
         awaitFx(() -> {
@@ -443,8 +439,8 @@ class ChatAppTest {
             var registered = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
             saveExamplePhoto(host.port(), registered.token());
             accounts.logout(address, registered.token());
-            var app = new ChatApp();
-            Stage owner = loginForVoice(app, host.port(), "Pedro");
+            var app = new ChatApp("ws://localhost:" + host.port());
+            Stage owner = loginForVoice(app, "Pedro");
             try {
                 fx(() -> { ((Button) owner.getScene().lookup("#openDirectInbox")).fire(); return null; });
                 awaitFx(() -> privateView(owner) != null);
@@ -508,11 +504,11 @@ class ChatAppTest {
         }
 
         try (var host = ChatServer.localAccounts(database, 0).start()) {
-            var app = new ChatApp();
+            var app = new ChatApp("ws://localhost:" + host.port());
             var owner = fx(() -> {
                 var stage = new Stage();
                 app.start(stage);
-                fillAccount(stage, "Marina", PASSWORD, host.port(), false);
+                fillAccount(stage, "Marina", PASSWORD, false);
                 return stage;
             });
             try {
@@ -582,12 +578,12 @@ class ChatAppTest {
         var second = new ArrayList<UiVoiceEngine>();
         var third = new ArrayList<UiVoiceEngine>();
         try (var host = ChatServer.localAccounts(temporary.resolve("conference"), 0).start()) {
-            var appA = new ChatApp(() -> new UiVoiceEngine(first));
-            var appB = new ChatApp(() -> new UiVoiceEngine(second));
-            var appC = new ChatApp(() -> new UiVoiceEngine(third));
-            var a = loginForVoice(appA, host.port(), "Alice");
-            var b = loginForVoice(appB, host.port(), "Beto");
-            var c = loginForVoice(appC, host.port(), "Coral");
+            var appA = new ChatApp("ws://localhost:" + host.port(), () -> new UiVoiceEngine(first));
+            var appB = new ChatApp("ws://localhost:" + host.port(), () -> new UiVoiceEngine(second));
+            var appC = new ChatApp("ws://localhost:" + host.port(), () -> new UiVoiceEngine(third));
+            var a = loginForVoice(appA, "Alice");
+            var b = loginForVoice(appB, "Beto");
+            var c = loginForVoice(appC, "Coral");
             try {
                 assertFalse(fx(() -> a.getScene().lookup("#channelCall").isVisible()));
                 sharedGroup(a, "Beto", "Coral");
@@ -767,12 +763,12 @@ class ChatAppTest {
         } finally { fx(() -> { voice.connection(false, false); window.close(); return null; }); }
     }
 
-    @Test void pastedInviteShowsDestinationAndJoinsTheInvitersChannel() throws Exception {
+    @Test void invitedMemberCanOpenTheSharedChannelAfterLogin() throws Exception {
         try (var host = ChatServer.localAccounts(temporary.resolve("convites"), 0).start()) {
-            var alice = new ChatApp();
-            var guest = new ChatApp();
-            Stage sender = loginForVoice(alice, host.port(), "Marina");
-            Stage receiver = loginForVoice(guest, host.port(), "Convidada");
+            var alice = new ChatApp("ws://localhost:" + host.port());
+            var guest = new ChatApp("ws://localhost:" + host.port());
+            Stage sender = loginForVoice(alice, "Marina");
+            Stage receiver = loginForVoice(guest, "Convidada");
             try {
                 sharedGroup(sender, "Convidada");
                 fx(() -> { ((Button) receiver.getScene().lookup("#signOut")).fire(); return null; });
@@ -785,25 +781,17 @@ class ChatAppTest {
                         && !sender.getScene().lookup("#copyInvite").isDisabled());
                 fx(() -> {
                     ((Button) sender.getScene().lookup("#copyInvite")).fire();
-                    var scene = receiver.getScene();
-                    ((ToggleButton) scene.lookup("#loginTab")).fire();
-                    var password = (PasswordField) scene.lookup("#password");
-                    var useInvite = (Button) scene.lookup("#pasteInvite");
-                    var address = (TextField) ((TitledPane) scene.lookup("#serverOptions")).getContent().lookup("#server");
-                    String priorAddress = address.getText();
-                    password.setText("anterior");
-                    useInvite.fire();
-                    assertTrue(password.getText().isEmpty());
-                    assertEquals("Convite para #amigos em localhost:" + host.port(),
-                            ((Label) scene.lookup("#inviteDestination")).getText());
-                    snapshot(receiver, "convite-recebido");
-                    useInvite.fire();
-                    assertEquals(priorAddress, address.getText());
-                    assertFalse(scene.lookup("#inviteDestination").isVisible());
-                    useInvite.fire();
-                    ((TextField) scene.lookup("#username")).setText("Convidada");
-                    password.setText(PASSWORD);
-                    ((Button) scene.lookup("#join")).fire();
+                    var invite = javafx.scene.input.Clipboard.getSystemClipboard().getString();
+                    assertTrue(invite.contains("Tripulação"));
+                    assertTrue(invite.contains("#amigos"));
+                    fillAccount(receiver, "Convidada", PASSWORD, false);
+                    return null;
+                });
+                awaitFx(() -> receiver.getScene().lookup("#composer") instanceof TextArea field && !field.isDisabled());
+                enterSharedGroup(receiver);
+                fx(() -> {
+                    ((ListView<String>) receiver.getScene().lookup("#channels")).getSelectionModel()
+                            .select(channelId(receiver, "amigos"));
                     return null;
                 });
                 awaitFx(() -> receiver.getScene().lookup("#channelHeading") instanceof Label channel
@@ -819,41 +807,32 @@ class ChatAppTest {
                 .filter(dialog -> "screenPicker".equals(dialog.getId())).findFirst().orElseThrow();
     }
 
-    @Test void connectionNoticeIsReachableAtMinimumWindowSize() throws Exception {
+    @Test void loginAndRegistrationKeepAnonymousRoomVisibleAtMinimumWindowSize() throws Exception {
         var app = new ChatApp();
-        Stage stage = fx(() -> { var window = new Stage(); app.start(window); window.setWidth(900); window.setHeight(720); return window; });
+        var stage = fx(() -> {
+            var window = new Stage();
+            app.start(window);
+            window.setWidth(900);
+            window.setHeight(720);
+            return window;
+        });
         try {
-            var laidOut = new CompletableFuture<Void>();
-            Runnable afterLayout = () -> laidOut.complete(null);
             fx(() -> {
                 var scene = stage.getScene();
-                ((TextField) scene.lookup("#username")).setText("TesteUI");
-                ((PasswordField) scene.lookup("#password")).setText(PASSWORD);
-                var options = (TitledPane) scene.lookup("#serverOptions");
-                ((TextField) options.getContent().lookup("#server")).setText("endereço inválido");
-                ((Button) scene.lookup("#join")).fire();
-                assertTrue(options.isExpanded());
-                assertFalse(((Label) scene.lookup("#authError")).getText().isBlank());
-                scene.addPostLayoutPulseListener(afterLayout);
-                Platform.requestNextPulse();
-                return null;
-            });
-            laidOut.get(10, TimeUnit.SECONDS);
-            fx(() -> {
-                stage.getScene().removePostLayoutPulseListener(afterLayout);
-                var card = (javafx.scene.layout.VBox) stage.getScene().lookup(".card");
-                assertTrue(card.getHeight() >= card.prefHeight(card.getWidth()) - 1, "Cartão não deve comprimir/cortar os textos");
-                var scroll = (ScrollPane) stage.getScene().lookup("#loginScroll");
-                assertTrue(scroll.getContent().getLayoutBounds().getHeight() > scroll.getViewportBounds().getHeight(),
-                        "A janela mínima deve exercitar rolagem com diagnóstico expandido");
-                snapshot(stage, "login-small-connection-error");
-                scroll.setVvalue(1); stage.getScene().getRoot().layout();
-                var viewport = scroll.lookup(".viewport");
-                var visible = viewport.localToScene(viewport.getLayoutBounds());
-                var last = card.getChildren().getLast();
-                var notice = last.localToScene(last.getLayoutBounds());
-                assertTrue(notice.getMinY() >= visible.getMinY() && notice.getMaxY() <= visible.getMaxY() + 1, "Aviso final deve ser alcançável pela rolagem");
-                snapshot(stage, "login-small-scrolled");
+                for (String tab : List.of("#loginTab", "#registerTab")) {
+                    ((ToggleButton) scene.lookup(tab)).fire();
+                    scene.getRoot().applyCss();
+                    scene.getRoot().layout();
+                    assertNull(scene.lookup("#serverOptions"));
+                    assertNull(scene.lookup("#pasteInvite"));
+                    var anonymous = (Button) scene.lookup("#openSecretRoom");
+                    assertTrue(anonymous.isVisible());
+                    var bounds = anonymous.localToScene(anonymous.getBoundsInLocal());
+                    assertTrue(bounds.getMinY() >= 0 && bounds.getMaxY() <= scene.getHeight());
+                    ((Button) scene.lookup("#join")).fire();
+                    assertFalse(((Label) scene.lookup("#authError")).getText().isBlank());
+                }
+                snapshot(stage, "cadastro-minimo");
                 return null;
             });
         } finally { fx(() -> { app.stop(); stage.close(); return null; }); }
@@ -867,7 +846,7 @@ class ChatAppTest {
             var peerSession = accounts.authenticate(address, "Pessoa", PASSWORD, true).get(10, TimeUnit.SECONDS);
             saveExamplePhoto(server.port(), peerSession.token());
             peer.connect(address, peerSession.username(), peerSession.token());
-            var app = new ChatApp();
+            var app = new ChatApp(address);
             Stage stage = fx(() -> { var window = new Stage(); app.start(window); return window; });
             try {
                 fx(() -> {
@@ -885,7 +864,7 @@ class ChatAppTest {
                     assertEquals(PixelBackdrop.View.REGISTER, background.view());
                     assertEquals(WindowsTitleBar.animationsEnabled(), background.isRunning());
                     snapshot(stage, "registration");
-                    fillAccount(stage, "TesteUI", PASSWORD, server.port(), true); return null;
+                    fillAccount(stage, "TesteUI", PASSWORD, true); return null;
                 });
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
                 while (!fx(() -> stage.getScene().lookup("#composer") instanceof TextArea c && !c.isDisabled()) && System.nanoTime() < end) Thread.sleep(50);
@@ -1055,12 +1034,12 @@ class ChatAppTest {
             var account = accounts.authenticate(address, "Veleiro", PASSWORD, true).get(10, TimeUnit.SECONDS);
             peer.connect(address, account.username(), account.token());
             ChatConnectionTest.await(() -> received.stream().anyMatch(event -> "welcome".equals(event.type())));
-            var app = new ChatApp();
+            var app = new ChatApp("ws://localhost:" + host.port());
             var stage = fx(() -> {
                 var window = new Stage();
                 app.start(window);
                 window.setWidth(900);
-                fillAccount(window, "Coral", PASSWORD, host.port(), true);
+                fillAccount(window, "Coral", PASSWORD, true);
                 return window;
             });
             try {
@@ -1160,8 +1139,8 @@ class ChatAppTest {
             String address = "ws://localhost:" + host.port();
             var session = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
             peer.connect(address, session.username(), session.token());
-            var app = new ChatApp();
-            var stage = loginForVoice(app, host.port(), "Teo");
+            var app = new ChatApp("ws://localhost:" + host.port());
+            var stage = loginForVoice(app, "Teo");
             try {
                 ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "welcome".equals(e.type())));
                 String shared = sharedGroup(stage, "Marina");
@@ -1253,11 +1232,11 @@ class ChatAppTest {
 
     @Test void explicitLoginAfterFatalErrorDoesNotRestorePreviousChannelDraftOrHistory() throws Exception {
         try (var host = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start()) {
-            var app = new ChatApp();
+            var app = new ChatApp("ws://localhost:" + host.port());
             Stage stage = fx(() -> { var window = new Stage(); app.start(window); return window; });
             try {
                 fx(() -> {
-                    fillAccount(stage, "SessaoAntiga", PASSWORD, host.port(), true);
+                    fillAccount(stage, "SessaoAntiga", PASSWORD, true);
                     return null;
                 });
                 awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled());
@@ -1281,7 +1260,7 @@ class ChatAppTest {
                     handler.setAccessible(true);
                     handler.invoke(app, new Event("error", "rate", null, "Sessão encerrada pelo servidor", null, null, null, null, "porto"));
                     stage.getScene().getRoot().applyCss(); stage.getScene().getRoot().layout();
-                    fillAccount(stage, "SessaoNova", PASSWORD, host.port(), true);
+                    fillAccount(stage, "SessaoNova", PASSWORD, true);
                     return null;
                 });
                 awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled()
@@ -1311,15 +1290,15 @@ class ChatAppTest {
             String address = "ws://localhost:" + host.port();
             var first = accounts.authenticate(address, "Marinheiro", PASSWORD, true).get(10, TimeUnit.SECONDS);
             accounts.logout(address, first.token());
-            var app = new ChatApp();
+            var app = new ChatApp("ws://localhost:" + host.port());
             Stage stage = fx(() -> { var w = new Stage(); app.start(w); return w; });
             try {
-                fx(() -> { fillAccount(stage, "marinheiro", "senha-incorreta", host.port(), false); return null; });
+                fx(() -> { fillAccount(stage, "marinheiro", "senha-incorreta", false); return null; });
                 awaitFx(() -> stage.getScene().lookup("#join") instanceof Button b && !b.isDisabled());
                 fx(() -> {
                     assertFalse(((Label) stage.getScene().lookup("#authError")).getText().isBlank());
                     assertTrue(((PasswordField) stage.getScene().lookup("#password")).getText().isEmpty());
-                    fillAccount(stage, "marinheiro", PASSWORD, host.port(), false);
+                    fillAccount(stage, "marinheiro", PASSWORD, false);
                     return null;
                 });
                 awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled());
@@ -1329,7 +1308,7 @@ class ChatAppTest {
                     ((Button) stage.getScene().lookup("#copyInvite")).fire();
                     String invite = javafx.scene.input.Clipboard.getSystemClipboard().getString();
                     assertFalse(invite.contains(PASSWORD)); assertFalse(invite.contains(first.token()));
-                    assertEquals("@Marinheiro", ((Label) stage.getScene().lookup("#accountIdentity")).getText()); assertTrue(invite.contains("localhost:" + host.port()));
+                    assertEquals("@Marinheiro", ((Label) stage.getScene().lookup("#accountIdentity")).getText()); assertTrue(invite.contains("Tripulação"));
                     TextArea composer = (TextArea) stage.getScene().lookup("#composer");
                     assertTrue(((Button) stage.getScene().lookup("#send")).isDisabled());
                     composer.setText("🌊".repeat(2000));
@@ -1366,10 +1345,10 @@ class ChatAppTest {
             }
         });
         http.start();
-        var app = new ChatApp();
+        var app = new ChatApp("ws://localhost:" + http.getAddress().getPort());
         Stage stage = fx(() -> { var window = new Stage(); app.start(window); return window; });
         try {
-            fx(() -> { fillAccount(stage, "Marina", PASSWORD, http.getAddress().getPort(), true); return null; });
+            fx(() -> { fillAccount(stage, "Marina", PASSWORD, true); return null; });
             assertTrue(received.await(10, TimeUnit.SECONDS));
             fx(() -> {
                 ((Button) stage.getScene().lookup("#cancelAuth")).fire();

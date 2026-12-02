@@ -149,20 +149,4 @@
   document.addEventListener("visibilitychange", update);
   update();
 
-  document.getElementById("registration-origin").textContent = location.origin;
-  const check = document.getElementById("registration-check");
-  const status = document.getElementById("registration-health");
-  check.addEventListener("click", async () => {
-    check.disabled = true;
-    status.textContent = "Verificando…";
-    try {
-      const result = await fetch("/health", {cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(15000)});
-      const data = await result.json();
-      status.textContent = result.ok && data?.status === "ok" ? "Servidor disponível." : "Servidor indisponível.";
-    } catch {
-      status.textContent = "Não foi possível verificar a conexão.";
-    } finally {
-      check.disabled = false;
-    }
-  });
 })();

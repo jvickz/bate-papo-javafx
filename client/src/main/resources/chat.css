@@ -146,17 +146,6 @@
 }
 .card .button.primary:hover { -fx-background-color: linear-gradient(to right, #a3f5df, #9cdcf3); }
 .card .button.primary:focused { -fx-border-color: white; -fx-padding: 9 13; }
-.card .titled-pane { -fx-text-fill: #d7e8ed; }
-.card .titled-pane > .title {
-    -fx-background-color: rgba(11, 27, 46, 0.30);
-    -fx-border-color: rgba(161, 208, 224, 0.26);
-    -fx-background-radius: 8;
-    -fx-border-radius: 8;
-}
-.card .titled-pane > .content {
-    -fx-background-color: rgba(8, 21, 39, 0.65);
-    -fx-border-color: rgba(161, 208, 224, 0.26);
-}
 .login-scroll, .login-scroll > .viewport {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
@@ -374,15 +363,6 @@
 .message-composer .compose-count:near-limit { -fx-text-fill: #ffd297; }
 .message-composer .compose-count:over-limit { -fx-text-fill: #ffafa5; -fx-font-weight: bold; }
 
-.connection-note {
-    -fx-font-family: "Segoe UI";
-    -fx-font-size: 12px;
-    -fx-text-fill: #c9e3e6;
-    -fx-background-color: #102b3c;
-    -fx-border-color: #365e70;
-    -fx-border-width: 1;
-    -fx-padding: 9 11;
-}
 .conversation-info { -fx-font-size: 12px; -fx-text-fill: #c4dce0; }
 .button.secondary-button {
     -fx-font-family: "Segoe UI";
@@ -420,10 +400,6 @@
 .menu-item { -fx-padding: 7 12; }
 .menu-item .label { -fx-font-family: "Segoe UI"; -fx-font-size: 13px; -fx-text-fill: #e4eff1; }
 .menu-item:focused { -fx-background-color: #245163; }
-.titled-pane { -fx-text-fill: #b9d7df; -fx-font-size: 12px; }
-.titled-pane > .title { -fx-background-color: #142a3b; -fx-border-color: #365366; -fx-padding: 9 10; -fx-font-size: 12px; -fx-font-family: "Segoe UI"; }
-.titled-pane > .title > .arrow-button > .arrow { -fx-background-color: #8ee3d5; }
-.titled-pane > .content { -fx-background-color: #0b1827; -fx-border-color: #365366; -fx-padding: 12; }
 
 
 .voice-panel {
