@@ -16,6 +16,7 @@
   <script defer src="/cave-scene.js"></script>
   <script defer src="/conversation-scene.js"></script>
   <script defer src="/room.js"></script>
+  <script defer src="/avatars.js"></script>
   <script defer src="/channel-voice.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -74,8 +75,10 @@
       <aside class="channel-rail" aria-label="Navegação por canais">
         <div class="rail-landscape" aria-hidden="true"></div>
         <div class="group-navigation">
-          <label for="group-select">Meus grupos</label>
-          <select id="group-select" disabled></select>
+          <nav aria-labelledby="groups-heading">
+            <h2 id="groups-heading">Meus grupos</h2>
+            <ul id="group-list"></ul>
+          </nav>
           <details class="group-create">
             <summary>Criar grupo</summary>
             <form id="group-form">
@@ -83,6 +86,13 @@
               <input id="group-name" maxlength="96" required autocomplete="off">
               <button type="submit" class="quiet-button">Criar grupo</button>
             </form>
+          </details>
+          <details id="group-photo-editor" hidden>
+            <summary>Foto do grupo</summary>
+            <input id="group-photo-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+            <button id="group-photo-pick" class="quiet-button" type="button">Escolher foto</button>
+            <button id="group-photo-remove" class="quiet-button" type="button" hidden>Remover foto</button>
+            <p id="group-photo-status" class="notice" role="status"></p>
           </details>
         </div>
         <details id="channel-drawer" class="rail-section" open>

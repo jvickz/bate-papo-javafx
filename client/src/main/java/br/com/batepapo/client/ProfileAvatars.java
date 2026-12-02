@@ -48,6 +48,17 @@ final class ProfileAvatars implements AutoCloseable {
     private AvatarEditor editor;
     private boolean closed;
 
+    record Photo(String name, String readPath, String writePath, boolean group) {
+        static Photo profile(String name) {
+            return new Photo(name, "/profiles/" + name.toLowerCase(Locale.ROOT) + "/avatar", "/profile/avatar", false);
+        }
+
+        static Photo group(DirectAccess.Group group) {
+            String path = "/groups/" + Protocol.validateChannel(group.id()) + "/avatar";
+            return new Photo(group.name(), path, path, true);
+        }
+    }
+
     private static final class Entry {
         final ObjectProperty<Image> image = new SimpleObjectProperty<>();
         long checked;
@@ -70,10 +81,24 @@ final class ProfileAvatars implements AutoCloseable {
     }
 
     Node view(String name) {
+        return view(name, 28);
+    }
+
+    Node view(String name, int size) {
+        if (!DirectAccess.validUser(name)) return picture(name, size, new SimpleObjectProperty<>());
+        return view(Photo.profile(name), size);
+    }
+
+    Node groupIcon(DirectAccess.Group group, int size) {
+        var icon = view(Photo.group(group), size);
+        icon.getStyleClass().add("group-icon");
+        return icon;
+    }
+
+    private Node view(Photo target, int size) {
         var image = new SimpleObjectProperty<Image>();
-        var avatar = picture(name, 28, image);
-        if (!DirectAccess.validUser(name)) return avatar;
-        String key = name.toLowerCase(Locale.ROOT);
+        var avatar = picture(target.name(), size, image);
+        String key = target.readPath();
         avatar.sceneProperty().addListener((o, oldScene, nextScene) -> {
             if (oldScene != null) {
                 image.unbind();
@@ -100,7 +125,7 @@ final class ProfileAvatars implements AutoCloseable {
     }
 
     static StackPane picture(String name, int size, ObjectProperty<Image> image) {
-        String initial = name == null || name.isBlank() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
+        String initial = name == null || name.isBlank() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
         var letter = new Label(initial);
         letter.getStyleClass().add("profile-avatar-initial");
         letter.visibleProperty().bind(image.isNull());
@@ -129,11 +154,11 @@ final class ProfileAvatars implements AutoCloseable {
         entries.forEach((name, entry) -> { if (entry.visible > 0) load(name, entry, false); });
     }
 
-    private CompletableFuture<Image> load(String name, Entry entry, boolean force) {
+    private CompletableFuture<Image> load(String path, Entry entry, boolean force) {
         if (entry.pending != null) return entry.pending;
         if (!force && entry.checked != 0 && System.nanoTime() - entry.checked < FRESH_NANOS)
             return CompletableFuture.completedFuture(entry.image.get());
-        var builder = request("/profiles/" + name + "/avatar").GET();
+        var builder = request(path).GET();
         if (entry.tag != null) builder.header("If-None-Match", entry.tag);
         long revision = entry.revision;
         entry.pending = send(builder).handleAsync((result, failure) -> {
@@ -157,26 +182,43 @@ final class ProfileAvatars implements AutoCloseable {
         return entry.pending;
     }
 
-    void showEditor(Window owner) {
+    void showEditor(Window owner) { showEditor(Photo.profile(username), owner); }
+
+    void showGroupEditor(DirectAccess.Group group, Window owner) {
+        if (group != null && username.equalsIgnoreCase(group.owner())) showEditor(Photo.group(group), owner);
+    }
+
+    void refreshGroup(String id) {
+        if (closed || id == null || !id.matches("[a-z0-9][a-z0-9-]{1,23}")) return;
+        String path = "/groups/" + id + "/avatar";
+        var entry = entries.get(path);
+        if (entry == null) return;
+        entry.revision++;
+        entry.checked = 0;
+        entry.pending = null;
+        if (entry.visible > 0) load(path, entry, true);
+    }
+
+    private void showEditor(Photo photo, Window owner) {
         if (closed) return;
         if (editor != null && editor.showing()) { editor.focus(); return; }
-        editor = new AvatarEditor(this, username, owner);
+        editor = new AvatarEditor(this, photo, owner);
         editor.show();
     }
 
-    CompletableFuture<Image> currentPhoto() {
-        String key = username.toLowerCase(Locale.ROOT);
+    CompletableFuture<Image> currentPhoto(Photo photo) {
+        String key = photo.readPath();
         return load(key, entries.computeIfAbsent(key, unused -> new Entry()), true);
     }
 
-    CompletableFuture<Void> save(byte[] png) {
-        var builder = request("/profile/avatar");
+    CompletableFuture<Void> save(Photo photo, byte[] png) {
+        var builder = request(photo.writePath());
         if (png == null) builder.DELETE();
         else builder.header("Content-Type", "image/png").PUT(HttpRequest.BodyPublishers.ofByteArray(png));
         return send(builder).thenAcceptAsync(response -> {
             if (closed) return;
             if (response.statusCode() != 204) throw responseError(response.statusCode());
-            var entry = entries.computeIfAbsent(username.toLowerCase(Locale.ROOT), unused -> new Entry());
+            var entry = entries.computeIfAbsent(photo.readPath(), unused -> new Entry());
             entry.revision++;
             entry.pending = null;
             entry.tag = null;
@@ -211,11 +253,12 @@ final class ProfileAvatars implements AutoCloseable {
 
     private static IllegalStateException responseError(int status) {
         return new IllegalStateException(switch (status) {
-            case 401, 403 -> "Sua sessão expirou. Entre novamente na conta.";
-            case 404, 405, 501 -> "A foto de perfil está indisponível neste servidor.";
+            case 403 -> "Você não tem permissão para alterar essa imagem.";
+            case 401 -> "Sua sessão expirou. Entre novamente na conta.";
+            case 404, 405, 501 -> "A imagem está indisponível neste servidor.";
             case 400, 413, 415, 422 -> "O servidor recusou a foto. Escolha outra imagem JPG ou PNG.";
             case 429 -> "Muitas solicitações. Aguarde um momento e tente novamente.";
-            default -> "Não foi possível acessar a foto de perfil. Tente novamente.";
+            default -> "Não foi possível acessar a imagem. Tente novamente.";
         });
     }
 

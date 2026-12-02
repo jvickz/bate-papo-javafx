@@ -24,6 +24,7 @@ public final class ConferenceDesktopPeer {
     private final List<CustomVideo> screens = new CopyOnWriteArrayList<>();
     private static final VoiceEngine.Screen MONITOR = new VoiceEngine.Screen(1, "Monitor de teste");
     private ConferencePanel panel;
+    private ProfileAvatars profiles;
     private final ChatConnection connection = new ChatConnection(this::receive, ignored -> {});
     private String channel;
 
@@ -126,6 +127,8 @@ public final class ConferenceDesktopPeer {
         var started = new CountDownLatch(1);
         Platform.startup(() -> {
             panel = new ConferencePanel(connection::conference, this::engine);
+            profiles = new ProfileAvatars(origin, name, token);
+            panel.setProfiles(profiles, name);
             var stage = new Stage();
             stage.setScene(new Scene(panel, 780, 480));
             stage.setX(-10000);
@@ -156,6 +159,9 @@ public final class ConferenceDesktopPeer {
                 if (System.nanoTime() > deadline) throw new AssertionError("Missing remote RTP audio in Windows");
                 Thread.sleep(100);
             }
+            awaitUi(() -> panel.lookupAll(".call-tile").size() == expected + 1
+                    && panel.lookup("#callTile-" + name) != null
+                    && panel.lookup("#callTile-" + browserName) != null);
             System.out.println("WINDOWS_AUDIO_OK");
             for (String command; (command = input.readLine()) != null && !command.equals("close");) {
                 switch (command) {
@@ -170,7 +176,7 @@ public final class ConferenceDesktopPeer {
             audio.awaitTermination(3, TimeUnit.SECONDS);
             red.release();
             var closed = new CountDownLatch(1);
-            Platform.runLater(() -> { panel.disconnect(); closed.countDown(); });
+            Platform.runLater(() -> { panel.disconnect(); profiles.close(); closed.countDown(); });
             closed.await(3, TimeUnit.SECONDS);
             connection.close();
             Platform.exit();

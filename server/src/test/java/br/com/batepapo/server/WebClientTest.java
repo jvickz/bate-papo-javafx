@@ -24,7 +24,7 @@ class WebClientTest {
             for (String asset : List.of("styles.css", "app.js", "direct.css", "direct.js", "waterfall.png",
                     "vt323.ttf", "favicon.png", "registration.css", "harbor.js", "room.css", "room.js",
                     "waterfall-atlas.png", "secret-engine.js", "secret-engine.wasm", "secret-engine-license.txt",
-                    "conversation-scene.js", "cave-scene.js")) {
+                    "conversation-scene.js", "cave-scene.js", "avatars.js")) {
                 var response = http.send(HttpRequest.newBuilder(origin.resolve("/" + asset)).build(),
                         HttpResponse.BodyHandlers.ofByteArray());
                 assertEquals(200, response.statusCode(), asset);

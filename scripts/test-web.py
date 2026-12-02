@@ -100,9 +100,37 @@ def account(page, user, password, *, register=False):
     page.locator("#register-tab" if register else "#login-tab").click()
     page.locator("#auth-username").fill(user)
     page.locator("#auth-password").fill(password)
-    page.locator("#auth-submit").click()
+    with page.expect_response(lambda response: urlsplit(response.url).path == "/accounts/" + ("register" if register else "login")) as auth:
+        page.locator("#auth-submit").click()
     expect(page.locator("#connection-status")).to_have_text("Conectado", timeout=45000)
     expect(page.locator("#self-name")).to_have_text("@" + user)
+    return auth.value.json()["token"]
+
+
+def group_button(page, name):
+    return page.locator("#group-list").get_by_role("button", name=name, exact=True)
+
+
+def portrait(page, warm):
+    data = page.evaluate("""warm => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const g = c.getContext('2d');
+      function rect(x,y,w,h,color) { g.fillStyle=color; g.fillRect(x*4,y*4,w*4,h*4); }
+      const skin = warm ? '#a96e50' : '#dfac8c', light = warm ? '#d39871' : '#f5c6a2';
+      const hair = warm ? '#30232d' : '#5c3e30';
+      rect(0,0,24,24,warm ? '#997a53' : '#68878a');
+      rect(0,14,24,10,warm ? '#ba8c68' : '#88a5a4');
+      rect(5,5,14,14,hair); rect(7,3,10,3,hair); rect(6,8,12,9,skin);
+      rect(7,8,10,7,light); rect(7,6,9,3,hair); rect(6,7,3,4,hair);
+      rect(7,11,2,1,hair); rect(14,11,2,1,hair); rect(11,13,2,1,skin);
+      rect(9,15,5,1,'#955f52'); rect(9,17,6,4,skin);
+      rect(5,20,14,4,warm ? '#425e55' : '#495982');
+      rect(3,22,18,2,warm ? '#425e55' : '#495982');
+      if(warm) { rect(4,8,2,10,hair); rect(18,9,2,10,hair); }
+      return c.toDataURL('image/png').split(',')[1];
+    }""", warm)
+    return base64.b64decode(data)
 
 
 def send_channel(page, text):
@@ -250,7 +278,7 @@ def bind_checks(context, url, errors):
     context.on("page", watch)
 
 
-def check_collective_screen(browser, url, a, b, errors):
+def check_collective_screen(browser, url, a, b, errors, screenshots):
     def select_channel(page, label):
         visible_drawer(page, "#channel-drawer")
         page.locator("#channels").get_by_role("button", name=label, exact=True).click()
@@ -270,7 +298,7 @@ def check_collective_screen(browser, url, a, b, errors):
         account(c, "Lara", secrets.token_urlsafe(25), register=True)
         a.locator("#member-name").fill("Lara")
         a.locator("#member-form button").click()
-        c.locator("#group-select").select_option(label="Turma da trilha")
+        group_button(c, "Turma da trilha").click()
         a.locator("details.create-channel > summary").click()
         a.locator("#channel-name").fill("Encontro")
         a.locator("#channel-type").select_option("voice")
@@ -280,6 +308,7 @@ def check_collective_screen(browser, url, a, b, errors):
             select_channel(page, "Voz · Encontro")
         for page in (a, b, c):
             expect(page.locator("#text-compose")).to_be_hidden()
+            expect(page.locator(".conference-people li")).to_have_count(0)
             expect(page.locator("#group-members li")).to_have_text(["@Caio", "@Lara", "@Marina"])
             page.context.grant_permissions(["microphone"])
             # A deterministic display source replaces only the OS picker. The normal
@@ -308,6 +337,7 @@ def check_collective_screen(browser, url, a, b, errors):
         a.get_by_role("button", name="Entrar na chamada", exact=True).click()
         a.get_by_role("button", name="Compartilhar tela", exact=True).click()
         for page in (b, c):
+            expect(page.locator(".conference-people li")).to_have_count(0)
             page.get_by_role("button", name="Entrar na chamada", exact=True).click()
             video_received(page, "Marina")
         b.get_by_role("button", name="Compartilhar tela", exact=True).click()
@@ -321,6 +351,16 @@ def check_collective_screen(browser, url, a, b, errors):
         video_received(c, "Caio")
         b.evaluate("() => { testDisplayTrack.stop(); testDisplayTrack.dispatchEvent(new Event('ended')); }")
         expect(c.get_by_label("Tela de @Caio")).to_have_count(0)
+        a.get_by_role("button", name="Parar compartilhamento", exact=True).click()
+        for page in (a, b):
+            expect(page.locator(".conference-people li")).to_have_count(3)
+            expect(page.locator(".conference-people img")).to_have_count(2)
+            expect(page.locator(".conference-people [data-peer=Lara] .wave-avatar")).to_have_attribute("data-initials", "L")
+            expect(page.locator(".conference-screens figure")).to_have_count(0)
+            no_horizontal_overflow(page)
+            capture(page, screenshots, "web-chamada.png" if page == a else "web-chamada-mobile.png")
+        a.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        video_received(c, "Marina")
         select_channel(a, "# trilhas")
         for page in (b, c):
             expect(page.get_by_label("Tela de @Marina")).to_have_count(0)
@@ -345,11 +385,14 @@ def exercise(browser, url, screenshots):
         check_access_flow(b, url, screenshots, mobile=True)
         a.set_viewport_size({"width": 1320, "height": 830})
         password = secrets.token_urlsafe(25)
-        account(a, "Marina", password, register=True)
-        account(b, "Caio", password, register=True)
+        for page, name in [(a, "Marina"), (b, "Caio")]:
+            token = account(page, name, password, register=True)
+            result = page.request.put(url + "/profile/avatar", data=portrait(page, name == "Marina"),
+                                      headers={"Authorization": "Bearer " + token, "Content-Type": "image/png"})
+            assert result.status == 204
         for page in (a, b):
             expect(page.locator("#group-members li")).to_have_count(1)
-            expect(page.locator("#group-select option")).to_have_count(1)
+            expect(page.locator("#group-list button")).to_have_count(1)
             expect(page.locator("#channel-title")).to_have_text("#geral")
         personal_note = "Anotação da Marina no espaço pessoal."
         send_channel(a, personal_note)
@@ -359,16 +402,36 @@ def exercise(browser, url, screenshots):
         a.locator("#group-form button").click()
         expect(a.locator("#channel-context")).to_contain_text("Turma da trilha")
         expect(a.locator("#messages").get_by_text(personal_note, exact=True)).to_have_count(0)
-        expect(b.locator("#group-select option")).to_have_count(1)
+        expect(b.locator("#group-list button")).to_have_count(1)
         a.locator("#member-name").fill("@Caio")
         a.locator("#member-form button").click()
         expect(a.locator("#group-members")).to_contain_text("@Caio")
-        expect(b.locator("#group-select option")).to_have_count(2)
-        b.locator("#group-select").select_option(label="Turma da trilha")
+        expect(b.locator("#group-list button")).to_have_count(2)
+        group_button(b, "Turma da trilha").click()
         expect(b.locator("#channel-context")).to_contain_text("Turma da trilha")
         for page in (a, b):
+            expect(group_button(page, "Turma da trilha")).to_have_attribute("aria-current", "page")
             expect(page.locator("#group-members li")).to_have_text(["@Caio", "@Marina"])
             expect(page.get_by_text("Online no canal")).to_have_count(0)
+        expect(b.locator("#group-photo-editor")).to_be_hidden()
+        expect(b.locator("#group-members li", has_text="@Marina").locator("img")).to_have_count(1)
+        a.locator("#group-photo-editor summary").click()
+        source = ROOT / "server/src/main/resources/web/waterfall.png"
+        a.locator("#group-photo-file").set_input_files(source)
+        for page in (a, b):
+            expect(group_button(page, "Turma da trilha").locator("img")).to_be_visible()
+            assert group_button(page, "Turma da trilha").locator("img").evaluate("img => img.naturalWidth === 96")
+        a.locator("#group-photo-remove").click()
+        for page in (a, b):
+            expect(group_button(page, "Turma da trilha").locator("img")).to_have_count(0)
+        jpeg = a.evaluate("""async () => {
+          const img = new Image(); img.src = '/waterfall.png'; await img.decode();
+          const c = document.createElement('canvas'); c.width=192; c.height=144;
+          c.getContext('2d').drawImage(img,0,0,192,144); return c.toDataURL('image/jpeg').split(',')[1];
+        }""")
+        a.locator("#group-photo-file").set_input_files({"name":"grupo.jpg", "mimeType":"image/jpeg", "buffer":base64.b64decode(jpeg)})
+        expect(group_button(b, "Turma da trilha").locator("img")).to_be_visible()
+        a.locator("#group-photo-editor summary").click()
         hello = "Alguém já passou pela trilha da cachoeira?"
         reply = "Passei ontem. A vista lá de cima vale a caminhada!"
         send_channel(a, hello)
@@ -413,7 +476,7 @@ def exercise(browser, url, screenshots):
         a.wait_for_function("(first) => document.querySelector('#conversation-scene').toDataURL() !== first", arg=frame)
         capture(a, screenshots, "web-canal.png")
         capture(b, screenshots, "web-canal-mobile.png")
-        check_collective_screen(browser, url, a, b, errors)
+        check_collective_screen(browser, url, a, b, errors, screenshots)
 
         b.locator("#logout-button").click()
         expect(b.locator("#auth-view")).to_be_visible()
@@ -453,7 +516,7 @@ def exercise(browser, url, screenshots):
             expect(a.locator(".dm-selected-image")).to_be_hidden()
         account(b, "Caio", password)
         expect(b.locator("#channel-context")).to_contain_text("Grupo pessoal")
-        expect(b.locator("#group-select option")).to_have_text(["Meu espaço", "Turma da trilha"])
+        expect(b.locator("#group-list button")).to_have_text(["Meu espaço", "Turma da trilha"])
         b.locator("#open-dms").click()
         b.locator('.dm-threads button[data-peer="Marina"]').click()
         expect(b.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
@@ -480,9 +543,21 @@ def exercise(browser, url, screenshots):
             expect(page.locator("#channel-workspace")).to_be_visible()
             expect(page.locator("#channel-title")).to_have_text("#trilhas" if page == a else "#geral")
             expect(page.locator("#messages").get_by_text(private, exact=True)).to_have_count(0)
+            avatar_src = group_button(page, "Turma da trilha").locator("img").get_attribute("src")
+            page.evaluate("""() => {
+              const release = URL.revokeObjectURL.bind(URL);
+              window.testReleasedPhotos = [];
+              URL.revokeObjectURL = url => { window.testReleasedPhotos.push(url); release(url); };
+            }""")
             page.locator("#logout-button").click()
             expect(page.locator("#auth-view")).to_be_visible()
             expect(page.locator("#messages li")).to_have_count(0)
+            expect(page.locator(".wave-avatar")).to_have_count(0)
+            assert page.evaluate("url => testReleasedPhotos.includes(url)", avatar_src)
+        account(a, "Caio", password)
+        expect(a.locator("#group-members li")).to_have_text(["@Caio"])
+        expect(group_button(a, "Meu espaço")).to_have_attribute("aria-current", "page")
+        a.locator("#logout-button").click()
         if errors:
             raise AssertionError("Falhas observadas no navegador:\n" + "\n".join(errors))
     finally:

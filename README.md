@@ -14,8 +14,8 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.15.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
-- `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra **Abrir Wavecove.cmd**.
+- `Wavecove-1.16.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
 
@@ -59,6 +59,10 @@ O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servido
 ## Criar canais e testar uma conversa
 
 Cada grupo começa com **#geral**, um canal de texto. Ao criar outro canal, o dono escolhe **Texto** ou **Voz**. **Membros do grupo** lista as contas que pertencem ao grupo, inclusive quem está desconectado. O espaço pessoal pertence a uma única conta.
+
+Na lateral esquerda, selecione a imagem ou o nome do grupo para abrir seus canais. Quem criou o grupo pode escolher, trocar ou remover a imagem. Cada membro aparece com a foto do perfil ou com a inicial. Ao entrar na chamada, você vê os cartões das pessoas que estão nela.
+
+![Painel da chamada com três pessoas, os grupos à esquerda e os membros à direita](docs/previews/web-chamada.png)
 
 Para testar com duas contas, crie um grupo compartilhado, adicione a segunda conta e abra o mesmo canal nas duas sessões. O grupo, seus canais e a associação dos membros ficam no banco. O histórico de mensagens de canal e os rascunhos ficam na sessão.
 
@@ -131,6 +135,8 @@ python scripts/test-group-voice.py --desktop-jar client/target/client-1.0.0.jar
 O script executa os testes antes de empacotar. `-SkipTests` serve para empacotar novamente um código que já foi verificado. Cada execução gera uma pasta nova e `SHA256SUMS.txt`. Não há assinatura digital comercial.
 
 ## Publicar na internet com Render
+
+Cada atualização de produção é integrada à `main` no GitHub. Publique esse mesmo commit no Render e confira o site após o deploy. Distribua o pacote do Windows e seu SHA-256 na release correspondente do GitHub.
 
 O projeto inclui `Dockerfile` e `render.yaml`. O servidor escuta `0.0.0.0:$PORT`, oferece `/health` e atende WebSocket em `/chat`. Use **uma única instância**.
 

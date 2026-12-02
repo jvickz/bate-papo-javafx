@@ -1,4 +1,4 @@
-WAVECOVE 1.15.0 — WINDOWS x64
+WAVECOVE 1.16.0 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -19,6 +19,11 @@ WAVECOVE 1.15.0 — WINDOWS x64
 5. Use um canal de texto para enviar mensagens e um canal de voz para se reunir. Entre na chamada coletiva e clique em Compartilhar tela para escolher o que mostrar. Até seis pessoas podem participar da chamada.
 
 FOTO DE PERFIL
+
+Os grupos aparecem na lateral esquerda com a imagem que o dono escolheu.
+Abra o grupo e use a opção de editar sua imagem no menu de gerenciamento.
+Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial.
+Durante uma chamada, o painel mostra a foto e o nome de quem entrou nela.
 
 Na lateral, clique em Foto de perfil abaixo do seu nome. Escolha uma foto
 JPG ou PNG de até 8 MB, confira a prévia e clique em Salvar. A foto aparece

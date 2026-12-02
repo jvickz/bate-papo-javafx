@@ -32,6 +32,11 @@ final class ConferencePanel extends VBox {
     private final Button mute = new Button("Silenciar");
     private final Button share = new Button("Compartilhar tela");
     private final Label status = new Label();
+    private final FlowPane tiles = new FlowPane(8, 6);
+    private List<String> displayedNames = List.of();
+    private boolean compactTiles;
+    private ProfileAvatars avatars;
+    private String username;
     private final FlowPane viewers = new FlowPane(6, 6);
     private final Consumer<Event> send;
     private final Supplier<VoiceEngine> engines;
@@ -54,7 +59,7 @@ final class ConferencePanel extends VBox {
         this.send = send;
         this.engines = engines;
         setId("channelCall");
-        getStyleClass().add("voice-panel");
+        getStyleClass().addAll("voice-panel", "conference-dashboard");
         setAlignment(Pos.CENTER_LEFT);
         action.setId("channelCallAction");
         action.setOnAction(e -> { if (seat == null) join(); else disconnect(); });
@@ -69,14 +74,54 @@ final class ConferencePanel extends VBox {
         share.setOnAction(e -> { if (screen != null) stopSharing(); else chooseScreen(); });
         status.setId("channelCallStatus");
         status.setWrapText(true);
-        var actions = new FlowPane(6, 6, action, mute, share);
+        tiles.setId("callTiles");
+        tiles.setAccessibleText("Pessoas nesta chamada");
+        var actions = new FlowPane(7, 6, action, mute, share);
+        actions.getStyleClass().add("conference-actions");
         preview.setVisible(false);
-        getChildren().addAll(actions, status, viewers, preview);
-        for (var node : List.of(this, mute, share, viewers, preview)) node.managedProperty().bind(node.visibleProperty());
+        getChildren().addAll(status, tiles, viewers, preview, actions);
+        for (var node : List.of(this, mute, share, viewers, preview, tiles)) node.managedProperty().bind(node.visibleProperty());
         render();
     }
 
-    void voiceChannel(boolean voiceChannel) { this.voiceChannel = voiceChannel; }
+    void setProfiles(ProfileAvatars avatars, String username) {
+        this.avatars = avatars;
+        this.username = username;
+        tiles.getChildren().clear();
+        displayedNames = List.of();
+        renderTiles();
+    }
+
+    void voiceChannel(boolean voiceChannel) {
+        this.voiceChannel = voiceChannel;
+        renderTiles();
+    }
+
+    private void renderTiles() {
+        var names = seat != null && config != null && avatars != null ? roster : List.<String>of();
+        boolean compact = !voiceChannel || watched != null;
+        tiles.setVisible(!names.isEmpty());
+        if (names.equals(displayedNames) && compactTiles == compact) return;
+        displayedNames = names;
+        compactTiles = compact;
+        tiles.getChildren().clear();
+        for (String name : names) {
+            boolean self = name.equalsIgnoreCase(username);
+            var label = new Label(self ? name + " · você" : name);
+            label.getStyleClass().add("call-name");
+            label.setAlignment(Pos.CENTER);
+            label.setMaxWidth(compact ? 76 : 106);
+            var tile = new VBox(compact ? 3 : 5, avatars.view(name, compact ? 32 : 54), label);
+            tile.setId("callTile-" + name);
+            tile.getStyleClass().add("call-tile");
+            if (self) tile.getStyleClass().add("self");
+            tile.setAlignment(Pos.CENTER);
+            tile.setPrefWidth(compact ? 82 : 114);
+            tile.setAccessibleText(self ? name + ", você" : name);
+            Tooltip.install(tile, new Tooltip(tile.getAccessibleText()));
+            tiles.getChildren().add(tile);
+        }
+    }
 
     void context(String channel, boolean available) {
         if (!Objects.equals(channel, this.channel) || !available && this.available) {
@@ -248,10 +293,11 @@ final class ConferencePanel extends VBox {
         if (peer == watched) return;
         closeViewer();
         watched = peer;
+        renderTiles();
         frames = new ScreenFrames();
         image = new ScreenImage("channelScreenImage", peer.name);
         image.fitWidthProperty().bind(widthProperty().subtract(32));
-        image.fitHeightProperty().bind(getScene().heightProperty().multiply(voiceChannel ? .52 : .29));
+        image.fitHeightProperty().bind(getScene().heightProperty().multiply(voiceChannel ? .4 : .22));
         var caption = new Label("Tela de " + peer.name);
         var listen = new ToggleButton("Ouvir áudio da tela");
         listen.setId("channelScreenListen");
@@ -268,6 +314,7 @@ final class ConferencePanel extends VBox {
             }
         };
         playback.start();
+        render();
     }
 
     private void closeViewer() {
@@ -285,6 +332,7 @@ final class ConferencePanel extends VBox {
         image = null;
         frames = null;
         playback = null;
+        render();
     }
 
     private Event event(String type, String id, String signal) {
@@ -326,10 +374,13 @@ final class ConferencePanel extends VBox {
         share.setVisible(config != null && peers.values().stream().anyMatch(peer -> peer.screenCapable && peer.connected));
         share.setDisable(choosing);
         share.setText(screen == null ? "Compartilhar tela" : "Parar compartilhamento");
-        status.setText(notice != null ? notice : seat != null && config == null ? "Entrando…"
-                : roster.isEmpty() ? "Chamada de voz do canal" : "Na chamada: " + String.join(", ", roster));
+        action.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("joined"), config != null);
+        String heading = config == null ? "Chamada de voz do canal" : roster.size() == 1
+                ? "1 pessoa na chamada" : roster.size() + " pessoas na chamada";
+        status.setText(notice != null ? notice : seat != null && config == null ? "Entrando…" : heading);
+        renderTiles();
         viewers.getChildren().clear();
-        peers.values().stream().filter(peer -> peer.receiving).forEach(peer -> {
+        peers.values().stream().filter(peer -> peer.receiving && peer != watched).forEach(peer -> {
             var watch = new Button("Ver tela de " + peer.name);
             watch.setId("watchScreen-" + peer.name);
             watch.setOnAction(e -> watch(peer));

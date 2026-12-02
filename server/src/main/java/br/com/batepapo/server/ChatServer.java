@@ -77,7 +77,10 @@ public final class ChatServer implements AutoCloseable {
                 config.routes.post("/accounts/register", ctx -> accounts.authenticate(ctx, true));
                 config.routes.post("/accounts/login", ctx -> accounts.authenticate(ctx, false));
                 config.routes.post("/accounts/logout", accounts::logout);
-                var avatars = new AvatarRoutes(store, sessions);
+                var avatars = new AvatarRoutes(store, sessions, groups, room);
+                config.routes.get("/groups/{id}/avatar", avatars::getGroup);
+                config.routes.put("/groups/{id}/avatar", avatars::putGroup);
+                config.routes.delete("/groups/{id}/avatar", avatars::removeGroup);
                 config.routes.get("/profiles/{name}/avatar", avatars::get);
                 config.routes.put("/profile/avatar", avatars::put);
                 config.routes.delete("/profile/avatar", avatars::remove);

@@ -17,6 +17,7 @@
   let registering = false;
   let loginRequest = null;
   let session = null;
+  let photos = null;
   let socket = null;
   let resume = null;
   let state = "offline";
@@ -67,11 +68,27 @@
 
   function showGroups() {
     const selected = currentGroup();
-    el("group-select").replaceChildren(...groups.map(group => new Option(group.name, group.id, false, group === selected)));
-    el("group-members").replaceChildren(...(selected?.members || []).map(name => node("li", "", "@" + name)));
+    const focusedGroup = document.activeElement?.dataset.group;
+    el("group-list").replaceChildren(...groups.map(group => {
+      const li = document.createElement("li");
+      const button = node("button", "group-choice", "");
+      button.type = "button";
+      button.dataset.group = group.id;
+      if (group === selected) button.setAttribute("aria-current", "page");
+      button.append(photos.group(group), node("span", "group-label", group.name));
+      li.append(button);
+      return li;
+    }));
+    el("group-members").replaceChildren(...(selected?.members || []).map(name => {
+      const li = document.createElement("li");
+      li.append(photos.profile(name), node("span", "", "@" + name));
+      return li;
+    }));
     const owns = selected && selected.owner.toLowerCase() === session?.name.toLowerCase();
     el("member-form").hidden = !owns || selected.personal;
     el("channel-form").closest("details").hidden = !owns;
+    el("group-photo-editor").hidden = !owns;
+    el("group-photo-remove").hidden = !selected || !photos?.hasGroup(selected.id);
     el("channel-context").textContent = selected ? selected.name + (selected.personal ? " · Grupo pessoal" : " · Grupo privado") : "";
     const voice = channelById(channel)?.type === "voice";
     el("channel-title").textContent = channel ? (voice ? "Voz · " : "#") + nameOfChannel(channel) : "Canais";
@@ -79,6 +96,7 @@
     el("text-feed").hidden = el("text-compose").hidden = voice;
     showChannels();
     refreshControls();
+    if (focusedGroup) [...el("group-list").querySelectorAll("button")].find(button => button.dataset.group === focusedGroup)?.focus();
   }
 
   function setMode(create) {
@@ -161,6 +179,10 @@
           typeof data.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(data.token)) throw new Error();
       if (request !== loginRequest) { revoke(data.token); return; }
       session = {name: data.username, token: data.token};
+      photos = window.WavecoveAvatars.cache(data.token, path => {
+        const group = currentGroup();
+        if (group && path === window.WavecoveAvatars.groupPath(group.id)) el("group-photo-remove").hidden = !photos.hasGroup(group.id);
+      });
       password.value = "";
       showPassword(false);
       el("self-name").textContent = "@" + session.name;
@@ -190,7 +212,8 @@
   function refreshControls() {
     const online = state === "online" && !change;
     const usable = online && !sending && !groupBusy;
-    el("group-select").disabled = !usable;
+    for (const button of el("group-list").querySelectorAll("button")) button.disabled = !usable;
+    el("group-photo-pick").disabled = el("group-photo-remove").disabled = !usable;
     for (const form of [el("group-form"), el("member-form")]) {
       for (const control of form.elements) control.disabled = !usable;
     }
@@ -227,6 +250,8 @@
     loginRequest = null;
     const old = session;
     session = null;
+    photos?.close();
+    photos = null;
     window.WavecoveRoom?.close();
     window.WavecoveDirect?.close();
     disconnect("");
@@ -240,6 +265,8 @@
     channel = "";
     el("group-name").value = el("member-name").value = "";
     el("group-status").textContent = el("member-status").textContent = "";
+    el("group-photo-file").value = el("group-photo-status").textContent = "";
+    el("group-photo-editor").open = false;
     editor.value = "";
     el("channel-name").value = "";
     el("self-name").textContent = "";
@@ -349,6 +376,7 @@
       catalogChanged = known.size !== event.users.length || event.users.some(id => !known.has(id));
     }
     if (event.type === "groupschanged" || catalogChanged) {
+      if (event.type === "groupschanged" && event.id) photos.refreshGroup(event.id);
       const owner = session;
       loadGroups(owner).catch(() => {
         if (session === owner) el("group-status").textContent = "Não foi possível atualizar os grupos.";
@@ -359,6 +387,8 @@
       window.WavecoveVoice?.reset();
       clearResponse();
       channel = event.channel;
+      el("group-photo-status").textContent = "";
+      el("group-photo-editor").open = false;
       el("chat-notice").textContent = "";
       el("member-status").textContent = el("member-name").value = "";
       renderChannel();
@@ -457,7 +487,8 @@
 
   function openConversation() {
     window.WavecoveVoice.configure({
-      send: transmit, username: session.name, channel, mount: el("channel-voice")
+      send: transmit, username: session.name, channel, mount: el("channel-voice"),
+      avatar: photos.profile, refreshAvatar: photos.refreshProfile
     });
     if (!el("channel-workspace").hidden && !el("chat-view").hidden) {
       (el("text-compose").hidden ? el("channel-voice").querySelector("button") : editor)?.focus();
@@ -528,11 +559,47 @@
     const button = event.target.closest("button[data-channel]");
     if (button) requestChange(button.dataset.channel);
   });
-  el("group-select").addEventListener("change", event => {
-    const group = groups.find(item => item.id === event.target.value);
-    event.target.value = currentGroup()?.id || "";
-    if (group?.channels.length) requestChange(group.channels[0].id);
+  el("group-list").addEventListener("click", event => {
+    const id = event.target.closest("button[data-group]")?.dataset.group;
+    const group = groups.find(item => item.id === id);
+    if (group && group !== currentGroup() && group.channels.length) requestChange(group.channels[0].id);
   });
+
+  async function editPhoto(file) {
+    const owner = session;
+    const group = currentGroup();
+    if (!owner || !group || groupBusy || state !== "online" || change || sending ||
+        group.owner.toLowerCase() !== owner.name.toLowerCase()) return;
+    groupBusy = true;
+    refreshControls();
+    const status = el("group-photo-status");
+    status.textContent = file ? "Salvando foto…" : "Removendo foto…";
+    try {
+      const body = file ? await window.WavecoveAvatars.prepare(file) : undefined;
+      if (session !== owner) return;
+      const headers = {Authorization: "Bearer " + owner.token};
+      if (body) headers["Content-Type"] = "image/png";
+      const response = await fetch(window.WavecoveAvatars.groupPath(group.id), {method: body ? "PUT" : "DELETE",
+        body, headers, credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30000)});
+      if (session !== owner) return;
+      if (response.status === 401) { resetAccount("Sua sessão expirou. Entre novamente."); return; }
+      if (!response.ok) throw Error("Não foi possível atualizar a foto do grupo.");
+      photos.refreshGroup(group.id);
+      status.textContent = body ? "Foto atualizada." : "Foto removida.";
+    } catch (error) {
+      if (session === owner) status.textContent = error instanceof TypeError || error.name === "TimeoutError"
+        ? "Falha na conexão. Tente novamente." : error.message;
+    } finally {
+      if (session === owner) { groupBusy = false; refreshControls(); }
+    }
+  }
+  el("group-photo-pick").addEventListener("click", () => el("group-photo-file").click());
+  el("group-photo-file").addEventListener("change", event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (file) void editPhoto(file);
+  });
+  el("group-photo-remove").addEventListener("click", () => void editPhoto(null));
 
   async function editGroup(event) {
     event.preventDefault();

@@ -71,6 +71,7 @@ public final class ChatApp extends Application {
     private VBox textComposer;
     private BorderPane chatFeed;
     private final VBox voiceCard = new VBox(12);
+    private final ScrollPane voiceScroll = new ScrollPane();
     private final Button find = new Button("Buscar");
     private final ComboBox<String> channelType = new ComboBox<>();
     private final ToggleButton showMembers = new ToggleButton("Membros do grupo");
@@ -102,7 +103,7 @@ public final class ChatApp extends Application {
     private DirectAccess accountData;
     private final GroupNavigation groupNav = new GroupNavigation(this::joinChannel, this::renderGroup, () -> showMembers.setSelected(true));
     private boolean creatingChannel;
-    private ScrollPane navigation;
+    private HBox navigationPanel;
     private SecretRoomWindow secretRoom;
     private final Label conversationInfo = label("", "conversation-info");
     private final Label counter = label("0 / 2000", "message-counter");
@@ -186,6 +187,14 @@ public final class ChatApp extends Application {
         newMessages.setId("newMessages"); newMessages.getStyleClass().add("new-messages");
         newMessages.setVisible(false); newMessages.setManaged(false); newMessages.setOnAction(e -> jumpToLatest());
         participants.setId("groupMembers");
+        participants.setFixedCellSize(35);
+        participants.setCellFactory(list -> new ListCell<>() {
+            @Override protected void updateItem(String name, boolean empty) {
+                super.updateItem(name, empty);
+                setText(empty || name == null ? null : "@" + name);
+                setGraphic(empty || name == null || avatars == null ? null : avatars.view(name, 25));
+            }
+        });
         participants.setAccessibleText("Membros do grupo");
         participants.setAccessibleHelp("Selecione uma pessoa para ver o perfil e mencionar na mensagem.");
         participants.setPlaceholder(label("Nenhum membro", "muted"));
@@ -193,13 +202,19 @@ public final class ChatApp extends Application {
                 voice.participant(myName, next));
 
         sidebar = sidebar();
-        navigation = new ScrollPane(sidebar);
+        var navigation = new ScrollPane(sidebar);
         navigation.setFitToWidth(true);
         navigation.setFitToHeight(true);
         navigation.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         navigation.setPrefWidth(231);
         navigation.getStyleClass().add("group-navigation");
-        shell.setLeft(navigation); shell.setCenter(content);
+        navigation.setMinWidth(218);
+        navigation.setMaxWidth(231);
+        navigationPanel = new HBox(groupNav.rail(), navigation);
+        shell.setMinSize(0, 0);
+        content.setMinSize(0, 0);
+        backdropSurface.setMinSize(0, 0);
+        shell.setLeft(navigationPanel); shell.setCenter(content);
         shell.getStyleClass().add("terminal-shell");
         var root = new StackPane(shell);
         content.setCenter(backdropSurface);
@@ -217,7 +232,15 @@ public final class ChatApp extends Application {
         voiceCard.setId("voiceChannel");
         voiceCard.getStyleClass().add("voice-channel");
         voiceCard.setMaxSize(1240, Region.USE_PREF_SIZE);
-        StackPane.setMargin(voiceCard, new Insets(16));
+        var voiceSurface = new StackPane(voiceCard);
+        voiceSurface.setPadding(new Insets(12));
+        voiceSurface.setMinHeight(Region.USE_PREF_SIZE);
+        voiceScroll.setContent(voiceSurface);
+        voiceScroll.setFitToWidth(true);
+        voiceScroll.setFitToHeight(true);
+        voiceScroll.setMinSize(0, 0);
+        voiceScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        voiceScroll.getStyleClass().add("voice-scroll");
         buildAccountScreen(); showLogin();
         var scene = new Scene(root, 1080, 760); scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/chat.css")).toExternalForm());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -261,8 +284,8 @@ public final class ChatApp extends Application {
 
     private void showRoomControls(boolean visible) {
         if (!visible) search.reset();
-        navigation.setVisible(visible);
-        navigation.setManaged(visible);
+        navigationPanel.setVisible(visible);
+        navigationPanel.setManaged(visible);
         content.setTop(visible ? roomHeader : null);
     }
 
@@ -297,7 +320,7 @@ public final class ChatApp extends Application {
         channels.getSelectionModel().selectedItemProperty().addListener((o, before, next) -> {
             if (!updatingChannels && next != null && online) joinChannel(next);
         });
-        channelName.setId("channelName"); channelName.setPromptText("novo-canal"); channelName.getStyleClass().add("channel-name");
+        channelName.setId("channelName"); channelName.setPromptText("Nome"); channelName.getStyleClass().add("channel-name");
         channelName.setAccessibleText("Nome do novo canal"); channelName.setDisable(true);
         createChannel.setId("createChannel"); createChannel.getStyleClass().add("create-channel"); createChannel.setDisable(true);
         createChannel.setAccessibleText("Criar canal"); createChannel.setTooltip(new Tooltip("Criar um canal neste grupo."));
@@ -306,7 +329,8 @@ public final class ChatApp extends Application {
         channelType.setAccessibleText("Tipo do novo canal");
         channelType.getItems().setAll("Texto", "Voz");
         channelType.getSelectionModel().selectFirst();
-        channelType.setMinWidth(68);
+        channelType.setMinWidth(78);
+        channelType.setPrefWidth(78);
         var createRow = new HBox(4, channelType, channelName, createChannel); createRow.getStyleClass().add("channel-create-row"); HBox.setHgrow(channelName, Priority.ALWAYS);
         var spacer = new Region(); VBox.setVgrow(spacer, Priority.ALWAYS);
         participants.setPrefHeight(112); participants.setMinHeight(55);
@@ -421,6 +445,7 @@ public final class ChatApp extends Application {
 
     private void showChannelType(boolean voiceChannel) {
         conference.voiceChannel(voiceChannel);
+        voicePanel.setVoiceChannel(voiceChannel);
         find.setVisible(!voiceChannel);
         find.setManaged(!voiceChannel);
         textComposer.setVisible(!voiceChannel);
@@ -432,7 +457,7 @@ public final class ChatApp extends Application {
             voiceCard.getChildren().remove(conference);
             chatFooter.getChildren().addFirst(conference);
         }
-        var view = voiceChannel ? voiceCard : chatFeed;
+        var view = voiceChannel ? voiceScroll : chatFeed;
         if (!backdropSurface.getChildren().contains(view)) backdropSurface.getChildren().setAll(backdrop, view);
     }
     private void selectCurrentChannel() {
@@ -521,7 +546,7 @@ public final class ChatApp extends Application {
 
     private void showLogin() {
         shell.setCenter(content);
-        shell.setLeft(navigation);
+        shell.setLeft(navigationPanel);
         showRoomControls(false);
         content.setBottom(null);
         backdropSurface.getChildren().setAll(backdrop, accountScreen);
@@ -596,6 +621,7 @@ public final class ChatApp extends Application {
             directInbox = null;
         }
         groupNav.reset();
+        conference.setProfiles(null, null);
         creatingChannel = false;
         if (accountData != null) { accountData.close(); accountData = null; }
         if (avatars != null) {
@@ -652,7 +678,7 @@ public final class ChatApp extends Application {
 
     private void returnFromSecret() {
         closeSecretRoom();
-        shell.setLeft(navigation);
+        shell.setLeft(navigationPanel);
         if (inRoom) openDirect(null);
         else showLogin();
     }
@@ -664,7 +690,8 @@ public final class ChatApp extends Application {
         profilePicture.getChildren().setAll(avatars.view(myName));
         profileButton.setAccessibleText("Alterar foto de perfil de @" + myName);
         accountData = new DirectAccess(serverAddress, myName, owner.token());
-        groupNav.start(accountData, myName, currentChannel);
+        conference.setProfiles(avatars, myName);
+        groupNav.start(accountData, avatars, myName, currentChannel);
         directInbox = new DirectInbox(stage, accountData, myName, avatars, this::openSecretRoom, this::showChannel, unreadThreads -> {
             if (session == owner && !stopped) inboxButton.setText(unreadThreads == 0
                     ? "Conversas privadas" : "Conversas privadas (" + unreadThreads + ")");
@@ -769,7 +796,10 @@ public final class ChatApp extends Application {
                 }
             }
             case "deleteerror" -> hint.setText(e.text());
-            case "groupschanged" -> groupNav.refresh();
+            case "groupschanged" -> {
+                if (avatars != null) avatars.refreshGroup(e.id());
+                groupNav.refresh();
+            }
             case "confready", "confpeer", "confsignal", "confleft", "confended", "conferror", "confroster" -> conference.receive(e);
             case "voice", "callincoming", "callringing", "callready", "callsignal", "callended", "callerror" -> {
                 if (inRoom && ("voice".equals(e.type()) || e.channel() == null || currentChannel.equals(e.channel()))) voice.receive(e);

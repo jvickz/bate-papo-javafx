@@ -24,6 +24,72 @@ class AvatarIntegrationTest {
     private static final String MARINA = "/profiles/mArInA/avatar";
     @TempDir Path directory;
 
+    @Test void groupPhotosArePrivateOwnerManagedAndPersistAcrossRestart() throws Exception {
+        var database = directory.resolve("groups");
+        String path, etag;
+        byte[] saved;
+        try (var http = HttpClient.newHttpClient()) {
+            try (var server = ChatServer.localAccounts(database, 0).start()) {
+                var api = new Api(http, server.port());
+                String owner = api.account("register", "Marina"), member = api.account("register", "Brisa");
+                String outsider = api.account("register", "Nico");
+                var created = api.send("POST", "/groups", owner, "application/json", JSON.writeValueAsBytes(Map.of("name", "Mar")));
+                assertEquals(201, created.statusCode());
+                var group = JSON.readTree(created.body());
+                String id = group.get("id").asText();
+                path = "/groups/" + id + "/avatar";
+                assertEquals(200, api.send("POST", "/groups/" + id + "/members", owner, "application/json",
+                        JSON.writeValueAsBytes(Map.of("username", "Brisa"))).statusCode());
+                assertEquals(204, api.send("GET", path, member, null, null).statusCode());
+                assertEquals(404, api.send("GET", path, outsider, null, null).statusCode());
+                byte[] png = image(96, 0xff3265aa);
+                for (String method : new String[] {"GET", "PUT", "DELETE"}) {
+                    assertEquals(401, api.send(method, path, null, "image/png", method.equals("PUT") ? png : null).statusCode());
+                }
+                for (String method : new String[] {"PUT", "DELETE"}) {
+                    assertEquals(403, api.send(method, path, member, "image/png", method.equals("PUT") ? png : null).statusCode());
+                    assertEquals(404, api.send(method, path, outsider, "image/png", method.equals("PUT") ? png : null).statusCode());
+                }
+                try (var viewer = new ChatServerTest.Peer(server.port())) {
+                    GroupIntegrationTest.login(viewer, "Brisa", member, group.at("/channels/0/id").asText());
+                    viewer.next("welcome");
+                    var upload = Arrays.copyOf(png, png.length + 119);
+                    assertEquals(204, api.send("PUT", path, owner, "image/png", upload).statusCode());
+                    assertEquals(id, viewer.next("groupschanged").id());
+                    var result = api.send("GET", path, member, null, null);
+                    assertEquals(200, result.statusCode());
+                    assertEquals("image/png", result.headers().firstValue("Content-Type").orElseThrow());
+                    etag = result.headers().firstValue("ETag").orElseThrow();
+                    saved = result.body();
+                    assertTrue(saved.length < upload.length);
+                    assertEquals(0xff3265aa, ImageIO.read(new ByteArrayInputStream(saved)).getRGB(0, 0));
+                    var conditional = HttpRequest.newBuilder(result.request(), (key, value) -> true).header("If-None-Match", etag);
+                    assertEquals(304, http.send(conditional.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+                    conditional.setHeader("Authorization", "Bearer " + outsider);
+                    assertEquals(404, http.send(conditional.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+                    assertEquals(400, api.send("PUT", path, owner, "image/png", image(80, 0)).statusCode());
+                    assertEquals(413, api.send("PUT", path, owner, "image/png", new byte[65_537]).statusCode());
+                    assertEquals(415, api.send("PUT", path, owner, "image/jpeg", png).statusCode());
+                    assertArrayEquals(saved, api.send("GET", path, owner, null, null).body());
+                }
+            }
+            try (var server = ChatServer.localAccounts(database, 0).start()) {
+                var api = new Api(http, server.port());
+                String owner = api.account("login", "Marina"), member = api.account("login", "Brisa");
+                var restored = api.send("GET", path, member, null, null);
+                assertArrayEquals(saved, restored.body());
+                assertEquals(etag, restored.headers().firstValue("ETag").orElseThrow());
+                try (var viewer = new ChatServerTest.Peer(server.port())) {
+                    GroupIntegrationTest.login(viewer, "Brisa", member, null);
+                    viewer.next("welcome");
+                    assertEquals(204, api.send("DELETE", path, owner, null, null).statusCode());
+                    assertEquals(path.split("/")[2], viewer.next("groupschanged").id());
+                    assertEquals(204, api.send("GET", path, member, null, null).statusCode());
+                }
+            }
+        }
+    }
+
     @Test void peopleCanSeeReplaceAndRemoveAnAccountPhotoAcrossLogins() throws Exception {
         var database = directory.resolve("accounts");
         try (var http = HttpClient.newHttpClient()) {

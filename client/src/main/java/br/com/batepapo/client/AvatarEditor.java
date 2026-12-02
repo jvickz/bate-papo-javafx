@@ -21,6 +21,7 @@ import java.util.concurrent.CompletionException;
 
 final class AvatarEditor {
     private final ProfileAvatars profiles;
+    private final ProfileAvatars.Photo target;
     private final Dialog<ButtonType> dialog = new Dialog<>();
     private final SimpleObjectProperty<Image> preview = new SimpleObjectProperty<>();
     private final Button choose = new Button("Escolher foto…");
@@ -34,17 +35,19 @@ final class AvatarEditor {
     private boolean closed;
     private byte[] chosen;
 
-    AvatarEditor(ProfileAvatars profiles, String username, Window owner) {
+    AvatarEditor(ProfileAvatars profiles, ProfileAvatars.Photo target, Window owner) {
         this.profiles = profiles;
+        this.target = target;
+        String id = target.group() ? "groupPhoto" : "profilePhoto";
         dialog.initOwner(owner);
-        dialog.setTitle("Foto de perfil · Wavecove");
+        dialog.setTitle(target.group() ? "Ícone do grupo · Wavecove" : "Foto de perfil · Wavecove");
         var pane = dialog.getDialogPane();
         pane.getStyleClass().addAll("wavecove-dialog", "profile-avatar-editor");
         pane.getStylesheets().addAll(owner.getScene().getStylesheets());
-        var picture = ProfileAvatars.picture(username, 72, preview);
+        var picture = ProfileAvatars.picture(target.name(), 72, preview);
         picture.getStyleClass().add("profile-avatar-preview");
-        picture.setId("profilePhotoPreview");
-        var name = new Label("@" + username);
+        picture.setId(id + "Preview");
+        var name = new Label(target.group() ? target.name() : "@" + target.name());
         name.getStyleClass().add("sender");
         var help = new Label("JPG ou PNG, até 8 MB");
         help.getStyleClass().add("muted");
@@ -52,8 +55,8 @@ final class AvatarEditor {
         details.setAlignment(Pos.CENTER_LEFT);
         var identity = new HBox(14, picture, details);
         identity.setAlignment(Pos.CENTER_LEFT);
-        choose.setId("profilePhotoChoose");
-        remove.setId("profilePhotoRemove");
+        choose.setId(id + "Choose");
+        remove.setId(id + "Remove");
         choose.getStyleClass().add("secondary-button");
         remove.getStyleClass().add("secondary-button");
         choose.setOnAction(e -> choose());
@@ -61,10 +64,10 @@ final class AvatarEditor {
             dirty = true;
             chosen = null;
             preview.set(null);
-            status("Sua inicial aparecerá no lugar da foto.", false);
+            status(target.group() ? "A inicial do grupo aparecerá no lugar da imagem." : "Sua inicial aparecerá no lugar da foto.", false);
             updateButtons();
         });
-        status.setId("profilePhotoStatus");
+        status.setId(id + "Status");
         status.setWrapText(true);
         status.visibleProperty().bind(status.textProperty().isNotEmpty());
         status.managedProperty().bind(status.visibleProperty());
@@ -75,9 +78,9 @@ final class AvatarEditor {
         var cancelType = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
         pane.getButtonTypes().addAll(cancelType, saveType);
         cancel = (Button) pane.lookupButton(cancelType);
-        cancel.setId("profilePhotoCancel");
+        cancel.setId(id + "Cancel");
         save = (Button) pane.lookupButton(saveType);
-        save.setId("profilePhotoSave");
+        save.setId(id + "Save");
         save.getStyleClass().add("primary");
         save.addEventFilter(ActionEvent.ACTION, e -> { e.consume(); commit(); });
         dialog.setOnCloseRequest(e -> { if (saving && !closed) e.consume(); });
@@ -88,7 +91,7 @@ final class AvatarEditor {
 
     void show() {
         dialog.show();
-        profiles.currentPhoto().whenCompleteAsync((image, failure) -> {
+        profiles.currentPhoto(target).whenCompleteAsync((image, failure) -> {
             if (closed || dirty) return;
             if (failure == null) preview.set(image);
             else if (!preparing) status(message(failure), true);
@@ -101,7 +104,7 @@ final class AvatarEditor {
 
     private void choose() {
         var chooser = new FileChooser();
-        chooser.setTitle("Escolher foto de perfil");
+        chooser.setTitle(target.group() ? "Escolher ícone do grupo" : "Escolher foto de perfil");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Fotos JPG ou PNG", "*.jpg", "*.jpeg", "*.png"));
         var file = chooser.showOpenDialog(dialog.getDialogPane().getScene().getWindow());
         if (file == null) return;
@@ -130,7 +133,7 @@ final class AvatarEditor {
         saving = true;
         status("Salvando…", false);
         updateButtons();
-        profiles.save(chosen).whenCompleteAsync((unused, failure) -> {
+        profiles.save(target, chosen).whenCompleteAsync((unused, failure) -> {
             if (closed) return;
             saving = false;
             if (failure == null) dialog.close();

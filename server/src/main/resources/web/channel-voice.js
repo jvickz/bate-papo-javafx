@@ -42,35 +42,67 @@
     const panel = document.createElement("section");
     panel.className = "conference-controls";
     panel.setAttribute("aria-label", "Chamada do canal");
-    const title = document.createElement("strong");
+    const top = document.createElement("header");
+    top.className = "conference-heading";
+    const title = document.createElement("h2");
     title.textContent = "Chamada do canal";
-    panel.append(title);
+    top.append(title);
+    const joined = Boolean(call?.ice);
+    if (joined) {
+      const names = [...new Set([view.username, ...roster])];
+      const count = document.createElement("span");
+      count.className = "conference-count";
+      count.textContent = names.length + (names.length === 1 ? " pessoa" : " pessoas");
+      top.append(count);
+      const tiles = document.createElement("ul");
+      tiles.className = "conference-people";
+      tiles.setAttribute("aria-label", "Pessoas na chamada");
+      for (const name of names) {
+        const tile = document.createElement("li");
+        tile.dataset.peer = name;
+        const label = document.createElement("strong");
+        label.textContent = "@" + name;
+        tile.append(view.avatar(name), label);
+        if (name === view.username) {
+          const own = document.createElement("span");
+          own.className = "conference-self";
+          own.textContent = call.muted ? "Você · microfone silenciado" : "Você";
+          tile.append(own);
+        }
+        tiles.append(tile);
+      }
+      panel.append(tiles);
+    }
+    panel.prepend(top);
     const info = document.createElement("p");
     info.role = "status";
-    info.textContent = notice || (call && roster.length ? "Na chamada: " + roster.join(", ") : "");
+    info.textContent = notice;
     if (info.textContent) panel.append(info);
+    const actions = document.createElement("div");
+    actions.className = "conference-actions";
     if (!call) {
-      panel.append(button("Entrar na chamada", join));
+      actions.append(button("Entrar na chamada", join));
     } else {
-      if (call.stream) panel.append(button(call.muted ? "Ativar microfone" : "Silenciar", () => {
+      if (call.stream) actions.append(button(call.muted ? "Ativar microfone" : "Silenciar", () => {
         call.muted = !call.muted;
         for (const track of call.stream.getAudioTracks()) track.enabled = !call.muted;
         draw();
       }));
-      panel.append(button("Sair da chamada", () => leave(true)));
+      actions.append(button("Sair da chamada", () => leave(true)));
       if (call.ice && screenProtocol && navigator.mediaDevices?.getDisplayMedia) {
         const control = button(call.screen ? "Parar compartilhamento" : "Compartilhar tela",
           () => call?.screen ? stopScreen(call) : share());
         control.disabled = call.picking;
-        panel.append(control);
+        actions.append(control);
       }
-      if ([...links.values()].some(link => link.blocked)) panel.append(button("Ouvir chamada", async () => {
+      if ([...links.values()].some(link => link.blocked)) actions.append(button("Ouvir chamada", async () => {
         for (const link of links.values()) {
           try { await link.audio.play(); link.blocked = false; } catch { link.blocked = true; }
         }
         draw();
       }));
     }
+    panel.append(actions);
     const previous = mount.querySelector(".conference-controls");
     if (previous) previous.replaceWith(panel);
     else mount.prepend(panel);
@@ -304,7 +336,13 @@
     },
     receive(event) {
       if (!view || view.channel !== event.channel) return;
-      if (event.type === "confroster" && call) { roster = event.users || []; draw(); return; }
+      if (event.type === "confroster" && call) {
+        const previous = roster;
+        roster = event.users || [];
+        draw();
+        for (const name of roster) if (!previous.includes(name)) view.refreshAvatar(name);
+        return;
+      }
       if (!call) return;
       if (event.type === "confready" && event.id === call.id) {
         clearTimeout(call.timer);

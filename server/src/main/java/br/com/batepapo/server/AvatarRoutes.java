@@ -24,46 +24,81 @@ final class AvatarRoutes {
     private static final int MAX_BYTES = 64 * 1024;
     private final AccountStore store;
     private final AccountSessions sessions;
+    private final GroupStore groups;
+    private final Room room;
     private final Semaphore workers = new Semaphore(8);
 
-    AvatarRoutes(AccountStore store, AccountSessions sessions) {
+    AvatarRoutes(AccountStore store, AccountSessions sessions, GroupStore groups, Room room) {
         this.store = store;
         this.sessions = sessions;
+        this.groups = groups;
+        this.room = room;
     }
 
     void get(Context ctx) {
         authenticated(ctx, owner -> {
             String name = ctx.pathParam("name");
             if (!name.matches("[A-Za-z0-9_]{3,24}")) { ctx.status(400); return; }
-            byte[] photo = store.avatar(name);
-            if (photo == null) { ctx.status(204); return; }
-            String tag = tag(photo);
-            ctx.header("ETag", tag);
-            String condition = ctx.header("If-None-Match");
-            if (condition != null) {
-                for (String entry : condition.split(",")) {
-                    String candidate = entry.strip();
-                    if (candidate.equals(tag) || candidate.equals("W/" + tag) || candidate.equals("*")) {
-                        ctx.status(304); return;
-                    }
+            serve(ctx, store.avatar(name));
+        });
+    }
+
+    void getGroup(Context ctx) {
+        authenticated(ctx, user -> serve(ctx, groups.avatar(user, ctx.pathParam("id"))));
+    }
+
+    private static void serve(Context ctx, byte[] photo) {
+        if (photo == null) { ctx.status(204); return; }
+        String tag = tag(photo);
+        ctx.header("ETag", tag);
+        String condition = ctx.header("If-None-Match");
+        if (condition != null) {
+            for (String entry : condition.split(",")) {
+                String candidate = entry.strip();
+                if (candidate.equals(tag) || candidate.equals("W/" + tag) || candidate.equals("*")) {
+                    ctx.status(304); return;
                 }
             }
-            ctx.header("X-Content-Type-Options", "nosniff");
-            ctx.contentType("image/png").result(photo);
-        });
+        }
+        ctx.header("X-Content-Type-Options", "nosniff");
+        ctx.contentType("image/png").result(photo);
     }
 
     void put(Context ctx) {
         authenticated(ctx, owner -> {
-            String type = ctx.contentType();
-            if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("image/png")) { ctx.status(415); return; }
-            if (ctx.req().getContentLengthLong() > MAX_BYTES) { ctx.status(413); return; }
-            byte[] body;
-            try (var input = ctx.bodyInputStream()) { body = input.readNBytes(MAX_BYTES + 1); }
-            if (body.length > MAX_BYTES) { ctx.status(413); return; }
-            store.setAvatar(owner, normalizedPng(body));
+            byte[] photo = readPhoto(ctx);
+            if (photo == null) return;
+            store.setAvatar(owner, photo);
             ctx.status(204);
         });
+    }
+
+    void putGroup(Context ctx) {
+        authenticated(ctx, user -> {
+            String group = ctx.pathParam("id");
+            groups.requireAvatarOwner(user, group);
+            byte[] photo = readPhoto(ctx);
+            if (photo == null) return;
+            room.groupsChanged(groups.setAvatar(user, group, photo));
+            ctx.status(204);
+        });
+    }
+
+    void removeGroup(Context ctx) {
+        authenticated(ctx, user -> {
+            room.groupsChanged(groups.setAvatar(user, ctx.pathParam("id"), null));
+            ctx.status(204);
+        });
+    }
+
+    private static byte[] readPhoto(Context ctx) throws IOException {
+        String type = ctx.contentType();
+        if (type == null || !type.split(";", 2)[0].strip().equalsIgnoreCase("image/png")) { ctx.status(415); return null; }
+        if (ctx.req().getContentLengthLong() > MAX_BYTES) { ctx.status(413); return null; }
+        byte[] body;
+        try (var input = ctx.bodyInputStream()) { body = input.readNBytes(MAX_BYTES + 1); }
+        if (body.length > MAX_BYTES) { ctx.status(413); return null; }
+        return normalizedPng(body);
     }
 
     void remove(Context ctx) {
@@ -143,6 +178,7 @@ final class AvatarRoutes {
         if (!workers.tryAcquire()) { ctx.header("Retry-After", "1"); ctx.status(503); return; }
         try { action.run(owner); }
         catch (IOException ex) { ctx.status(400); }
+        catch (GroupStore.Denied ex) { ctx.status(403); }
         catch (NoSuchElementException ex) { ctx.status(404); }
         catch (SQLException ex) { ctx.status(503); }
         finally { workers.release(); }

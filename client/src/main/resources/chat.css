@@ -528,15 +528,15 @@
 
 .group-navigation, .group-navigation > .viewport { -fx-background-color: #0b1926; }
 .group-navigation { -fx-padding: 0; -fx-border-width: 0; }
-#groups, #manageGroups, #channelType, #showGroupMembers {
+#manageGroups, #channelType, #showGroupMembers {
     -fx-background-color: #152b3a;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
     -fx-border-color: #345361;
 }
-#groups .list-cell, #channelType .list-cell, #showGroupMembers, #manageGroups .label { -fx-text-fill: #d2e9eb; }
-#groups .list-view, #channelType .list-view { -fx-background-color: #142733; }
-#groups .arrow, #channelType .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
+#channelType .list-cell, #showGroupMembers, #manageGroups .label { -fx-text-fill: #d2e9eb; }
+#channelType .list-view { -fx-background-color: #142733; }
+#channelType .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
 #manageGroups .context-menu .label { -fx-text-fill: #d2e9eb; }
 #manageGroups .context-menu { -fx-background-color: #142733; }
 
@@ -551,3 +551,78 @@
 }
 .voice-channel .voice-panel { -fx-background-color: transparent; -fx-border-width: 0; }
 .voice-channel #channelCallAction { -fx-font-weight: bold; }
+
+.group-rail {
+    -fx-background-color: #071821;
+    -fx-border-color: transparent #27414b transparent transparent;
+    -fx-padding: 17 1 4 1;
+}
+.rail-heading {
+    -fx-font-family: "VT323";
+    -fx-font-size: 17px;
+    -fx-text-fill: #a0d6be;
+}
+#groups {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+}
+#groups .list-cell {
+    -fx-padding: 3 2;
+    -fx-alignment: center;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 3;
+}
+#groups .list-cell:filled:hover { -fx-background-color: #142e36; }
+#groups .list-cell:filled:selected {
+    -fx-background-color: #1b3d40;
+    -fx-border-color: transparent transparent transparent #b1ee94;
+}
+#groups:focused .list-cell:filled:focused { -fx-background-color: #2b5153; }
+.group-icon { -fx-background-color: #23434c; -fx-border-color: #55817e; -fx-border-radius: 100; }
+.group-icon .profile-avatar-initial { -fx-font-family: "VT323"; -fx-font-size: 23px; -fx-text-fill: #ceebc9; }
+#selectedGroupName { -fx-font-family: "VT323"; -fx-font-size: 23px; -fx-text-fill: #ddf3df; }
+#groupMembers .list-cell { -fx-graphic-text-gap: 8; -fx-alignment: center-left; -fx-padding: 3 5; }
+#channelCall.conference-dashboard {
+    -fx-spacing: 8;
+    -fx-padding: 10 14;
+    -fx-background-color: #0c2026;
+    -fx-border-color: #4a726e #29464d #29464d #9cdda6;
+    -fx-border-width: 1 1 1 3;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+}
+#channelCallStatus { -fx-font-family: "VT323"; -fx-font-size: 22px; -fx-text-fill: #c7f0cd; }
+.call-tile {
+    -fx-padding: 6 3 5 3;
+    -fx-background-color: #172e35;
+    -fx-border-color: #345057;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+}
+.call-tile.self { -fx-border-color: #77aa8e; }
+.call-tile .profile-avatar { -fx-background-color: #21434a; }
+.call-tile .profile-avatar-initial { -fx-font-family: "VT323"; -fx-font-size: 24px; -fx-text-fill: #d3edcf; }
+.call-name { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #ddedeb; }
+.conference-actions .button { -fx-background-color: #213841; -fx-text-fill: #e7f4eb; -fx-border-color: #4a656a; }
+.conference-actions .button:hover { -fx-background-color: #305158; }
+.conference-actions .button:focused { -fx-border-color: #afe9a6; }
+#channelCallAction { -fx-background-color: #a9e7aa; -fx-text-fill: #132e26; -fx-border-color: #b3e8b1; }
+#channelCallAction:joined { -fx-background-color: #3d292b; -fx-text-fill: #f5c7bf; -fx-border-color: #905255; }
+#channelCallAction:focused { -fx-border-color: white; }
+
+.voice-scroll, .voice-scroll > .viewport {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+}
+#voiceChannel { -fx-background-color: transparent; -fx-padding: 0; -fx-border-width: 0; }
+#channelCall .button, #channelCall .toggle-button {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 12px;
+    -fx-padding: 6 10;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+}

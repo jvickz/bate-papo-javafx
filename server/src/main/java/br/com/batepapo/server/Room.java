@@ -260,7 +260,7 @@ final class Room {
             for (var channel : group.channels()) authorized.add(channel.id());
             member.authorizedChannels = List.copyOf(authorized);
             send(member, catalog(member));
-            send(member, Event.of("groupschanged", null));
+            send(member, new Event("groupschanged", group.id(), null, null, null, null, null, null));
         }
     }
 

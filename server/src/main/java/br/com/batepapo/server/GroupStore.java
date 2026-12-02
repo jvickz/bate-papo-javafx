@@ -25,6 +25,7 @@ final class GroupStore {
                     personal_owner VARCHAR(24) UNIQUE REFERENCES wavecove.accounts(username_key)
                 )
                 """);
+            sql.executeUpdate("ALTER TABLE wavecove.chat_groups ADD COLUMN IF NOT EXISTS avatar_png BYTEA");
             sql.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS wavecove.group_members (
                     group_id VARCHAR(24) NOT NULL REFERENCES wavecove.chat_groups(id),
@@ -115,6 +116,32 @@ final class GroupStore {
 
     private static final String VISIBLE = " FROM wavecove.group_members mine JOIN wavecove.chat_groups g ON g.id=mine.group_id ";
 
+    byte[] avatar(String name, String group) throws SQLException {
+        try (var db = accounts.open(); var sql = statement(db,
+                "SELECT g.avatar_png" + VISIBLE + " WHERE mine.member_key=? AND g.id=?", key(name), group);
+             var rows = sql.executeQuery()) {
+            if (!rows.next()) throw new NoSuchElementException("Grupo indisponível.");
+            return rows.getBytes(1);
+        }
+    }
+
+    void requireAvatarOwner(String name, String group) throws SQLException {
+        try (var db = accounts.open()) { ownedGroup(db, key(name), group, false); }
+    }
+
+    Group setAvatar(String name, String group, byte[] photo) throws SQLException {
+        String user = key(name);
+        return transaction(db -> {
+            ownedGroup(db, user, group, true);
+            try (var sql = db.prepareStatement("UPDATE wavecove.chat_groups SET avatar_png=? WHERE id=?")) {
+                sql.setBytes(1, photo);
+                sql.setString(2, group);
+                sql.executeUpdate();
+            }
+            return readGroups(db, user, group).getFirst();
+        });
+    }
+
     List<Group> list(String name) throws SQLException {
         String user = key(name);
         return transaction(db -> {
@@ -190,8 +217,9 @@ final class GroupStore {
         });
     }
 
-    private static boolean lockOwnedGroup(Connection db, String user, String group) throws SQLException {
-        try (var sql = statement(db, "SELECT owner_key,personal_owner FROM wavecove.chat_groups WHERE id=? FOR UPDATE", group);
+    private static boolean ownedGroup(Connection db, String user, String group, boolean lock) throws SQLException {
+        String query = "SELECT owner_key,personal_owner FROM wavecove.chat_groups WHERE id=?";
+        try (var sql = statement(db, lock ? query + " FOR UPDATE" : query, group);
              var rows = sql.executeQuery()) {
             if (!rows.next()) throw new NoSuchElementException("Grupo indisponível.");
             if (!user.equals(rows.getString(1))) {
@@ -213,7 +241,7 @@ final class GroupStore {
         if (!peer.matches("[A-Za-z0-9_]{3,24}")) throw new IllegalArgumentException("Informe o @usuário cadastrado.");
         String recipient = key(peer);
         return transaction(db -> {
-            if (lockOwnedGroup(db, user, group)) throw new IllegalStateException("Seu espaço pessoal é exclusivo. Crie um grupo para convidar pessoas.");
+            if (ownedGroup(db, user, group, true)) throw new IllegalStateException("Seu espaço pessoal é exclusivo. Crie um grupo para convidar pessoas.");
             if (!isMember(db, group, recipient)) {
                 ensurePersonal(db, recipient);
                 checkGroupLimit(db, recipient);
@@ -228,7 +256,7 @@ final class GroupStore {
         if (!"text".equals(type) && !"voice".equals(type))
             throw new IllegalArgumentException("Escolha um canal de texto ou voz.");
         return transaction(db -> {
-            lockOwnedGroup(db, user, group);
+            ownedGroup(db, user, group, true);
             int position = 0;
             try (var sql = statement(db, "SELECT title FROM wavecove.group_channels WHERE group_id=?", group);
                  var rows = sql.executeQuery()) {

@@ -9,7 +9,11 @@ import java.util.function.Consumer;
 
 /** The channel confirmed by the socket determines which group's channel list is shown. */
 final class GroupNavigation extends VBox {
-    private final ComboBox<DirectAccess.Group> groups = new ComboBox<>();
+    private final ListView<DirectAccess.Group> groups = new ListView<>();
+    private final VBox rail = new VBox(8);
+    private final Label groupName = new Label();
+    private final MenuItem editPhoto = new MenuItem("Alterar ícone do grupo…");
+    private ProfileAvatars avatars;
     private final MenuButton manage = new MenuButton("+");
     private final MenuItem memberAction = new MenuItem("Adicionar pessoa");
     private final TextField entry = new TextField();
@@ -28,23 +32,41 @@ final class GroupNavigation extends VBox {
         this.join = join;
         this.renderChannels = renderChannels;
         var heading = new Label("GRUPOS");
-        heading.getStyleClass().add("eyebrow");
+        heading.getStyleClass().add("rail-heading");
         heading.setLabelFor(groups);
         groups.setId("groups");
         groups.setAccessibleText("Escolher grupo");
-        groups.setPromptText("Carregando grupos…");
-        groups.setMaxWidth(Double.MAX_VALUE);
+        groups.setAccessibleHelp("Use as setas para mudar de grupo.");
+        groups.setFixedCellSize(49);
+        groups.setPlaceholder(new Region());
         groups.setMinWidth(0);
-        HBox.setHgrow(groups, Priority.ALWAYS);
-        groups.setOnAction(e -> {
-            if (updating) return;
-            var chosen = groups.getValue();
+        groups.setCellFactory(list -> new ListCell<>() {
+            @Override protected void updateItem(DirectAccess.Group group, boolean empty) {
+                super.updateItem(group, empty);
+                setText(null);
+                setGraphic(empty || group == null || avatars == null ? null : avatars.groupIcon(group, 36));
+                setTooltip(empty || group == null ? null : new Tooltip(group.name()));
+                setAccessibleText(empty || group == null ? null : group.name());
+            }
+        });
+        groups.getSelectionModel().selectedItemProperty().addListener((obs, old, chosen) -> {
+            if (updating || !online) return;
             if (chosen != null && !chosen.channels().isEmpty() && !chosen.equals(current())) {
                 hideForm();
                 join.accept(chosen.channels().getFirst().id());
-                selectConfirmed();
             }
         });
+        rail.getStyleClass().add("group-rail");
+        rail.setAlignment(Pos.TOP_CENTER);
+        rail.setMinWidth(66);
+        rail.setPrefWidth(66);
+        rail.setMaxWidth(66);
+        rail.getChildren().addAll(heading, groups);
+        VBox.setVgrow(groups, Priority.ALWAYS);
+        groupName.setId("selectedGroupName");
+        groupName.setMinWidth(0);
+        groupName.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(groupName, Priority.ALWAYS);
         manage.setId("manageGroups");
         manage.setAccessibleText("Gerenciar grupos");
         var newGroup = new MenuItem("Criar grupo");
@@ -56,7 +78,9 @@ final class GroupNavigation extends VBox {
         members.setOnAction(e -> { hideForm(); showMembers.run(); });
         var reload = new MenuItem("Atualizar grupos");
         reload.setOnAction(e -> { notice.setText(""); refresh(); });
-        manage.getItems().addAll(newGroup, memberAction, members, reload);
+        editPhoto.setId("editGroupPhoto");
+        editPhoto.setOnAction(e -> { if (avatars != null) avatars.showGroupEditor(current(), getScene().getWindow()); });
+        manage.getItems().addAll(newGroup, memberAction, members, editPhoto, reload);
         entry.setId("groupEntry");
         entry.setMinWidth(0);
         HBox.setHgrow(entry, Priority.ALWAYS);
@@ -70,14 +94,17 @@ final class GroupNavigation extends VBox {
         notice.getStyleClass().add("muted");
         notice.visibleProperty().bind(notice.textProperty().isNotEmpty());
         notice.managedProperty().bind(notice.visibleProperty());
-        var row = new HBox(5, groups, manage);
+        var row = new HBox(5, groupName, manage);
         row.setAlignment(Pos.CENTER_LEFT);
-        getChildren().addAll(heading, row, form, notice);
+        getChildren().addAll(row, form, notice);
         updateControls();
     }
 
-    void start(DirectAccess access, String username, String channel) {
+    VBox rail() { return rail; }
+
+    void start(DirectAccess access, ProfileAvatars avatars, String username, String channel) {
         this.access = access;
+        this.avatars = avatars;
         this.username = username;
         this.channel = channel;
         refresh();
@@ -85,11 +112,12 @@ final class GroupNavigation extends VBox {
 
     void reset() {
         access = null;
+        avatars = null;
         username = channel = null;
         ++version;
         posting = online = false;
         updating = true;
-        try { groups.getItems().clear(); groups.setValue(null); }
+        try { groups.getItems().clear(); groups.getSelectionModel().clearSelection(); }
         finally { updating = false; }
         hideForm();
         updateControls();
@@ -145,7 +173,13 @@ final class GroupNavigation extends VBox {
 
     private void selectConfirmed() {
         updating = true;
-        try { groups.setValue(current()); }
+        try {
+            var selected = current();
+            if (selected == null) groups.getSelectionModel().clearSelection();
+            else groups.getSelectionModel().select(selected);
+            groupName.setText(selected == null ? "Grupos" : selected.name());
+            groupName.setTooltip(selected == null ? null : new Tooltip(selected.name()));
+        }
         finally { updating = false; }
         updateControls();
     }
@@ -153,7 +187,9 @@ final class GroupNavigation extends VBox {
     private void updateControls() {
         groups.setDisable(!online || posting || groups.getItems().isEmpty());
         manage.setDisable(!online || posting || access == null);
-        memberAction.setDisable(!canCreateChannel() || current().personal());
+        boolean owner = canCreateChannel();
+        memberAction.setDisable(!owner || current().personal());
+        editPhoto.setVisible(owner);
         form.setDisable(!online || posting);
     }
 

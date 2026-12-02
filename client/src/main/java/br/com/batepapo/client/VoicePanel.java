@@ -35,6 +35,7 @@ final class VoicePanel extends VBox {
     private final Timeline clock = new Timeline(new KeyFrame(Duration.seconds(1), e -> updateDuration()));
     private long connectedAt;
     private boolean connected;
+    private boolean voiceChannel;
     private VoiceController controller;
     private VoiceController.View current;
     private ChoiceDialog<VoiceEngine.Screen> chooser;
@@ -81,10 +82,20 @@ final class VoicePanel extends VBox {
         watch.setOnAction(e -> showViewer());
     }
 
+    void setVoiceChannel(boolean voiceChannel) {
+        this.voiceChannel = voiceChannel;
+        updateVisibility();
+    }
+
+    private void updateVisibility() {
+        show(this, !voiceChannel || current.phase() != VoiceController.Phase.IDLE);
+    }
+
     void render(VoiceController.View view) {
         sounds.update(view);
         boolean sameCall = current != null && java.util.Objects.equals(view.callId(), current.callId());
         current = view;
+        updateVisibility();
         if (chooser != null && (!sameCall || view.sharing() != VoiceController.Sharing.CHOOSING)) chooser.close();
         if (viewer != null && (!sameCall || !view.receiving())) viewer.close();
         var phase = view.phase();
