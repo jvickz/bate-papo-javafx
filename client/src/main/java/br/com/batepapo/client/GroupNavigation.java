@@ -23,7 +23,7 @@ final class GroupNavigation extends VBox {
     private boolean updating, online, posting, creating;
     private int version;
 
-    GroupNavigation(Consumer<String> join, Runnable renderChannels) {
+    GroupNavigation(Consumer<String> join, Runnable renderChannels, Runnable showMembers) {
         super(5);
         this.join = join;
         this.renderChannels = renderChannels;
@@ -53,11 +53,7 @@ final class GroupNavigation extends VBox {
         memberAction.setId("newGroupMember");
         memberAction.setOnAction(e -> showForm(false));
         var members = new MenuItem("Ver membros");
-        members.setOnAction(e -> {
-            hideForm();
-            var group = current();
-            if (group != null) notice.setText("Membros: " + String.join(", ", group.members()));
-        });
+        members.setOnAction(e -> { hideForm(); showMembers.run(); });
         var reload = new MenuItem("Atualizar grupos");
         reload.setOnAction(e -> { notice.setText(""); refresh(); });
         manage.getItems().addAll(newGroup, memberAction, members, reload);
@@ -127,6 +123,11 @@ final class GroupNavigation extends VBox {
                 .findFirst().orElse(null);
     }
 
+    boolean isVoice(String id) {
+        var group = current();
+        return group != null && group.channels().stream().anyMatch(c -> c.id().equals(id) && c.voice());
+    }
+
     String title(String id) {
         return groups.getItems().stream().flatMap(g -> g.channels().stream()).filter(c -> c.id().equals(id))
                 .map(DirectAccess.Channel::name).findFirst().orElse("Canal");
@@ -190,7 +191,7 @@ final class GroupNavigation extends VBox {
             if (error != null) { notice.setText(reason(error)); return; }
             hideForm();
             if (newGroup && online) join.accept(saved.channels().getFirst().id());
-            else notice.setText("Membros: " + String.join(", ", saved.members()));
+            else notice.setText("Pessoa adicionada ao grupo.");
             refresh();
         }));
     }

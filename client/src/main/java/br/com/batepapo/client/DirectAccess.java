@@ -49,7 +49,10 @@ final class DirectAccess implements AutoCloseable {
         return name != null && name.matches("[A-Za-z0-9_]{3,24}");
     }
 
-    record Channel(String id, String name) {}
+    record Channel(String id, String name, String type) {
+        Channel { type = type == null ? "text" : type; }
+        boolean voice() { return "voice".equals(type); }
+    }
     record Group(String id, String name, String owner, boolean personal, List<Channel> channels, List<String> members) {
         @Override public String toString() { return name; }
     }
@@ -63,7 +66,11 @@ final class DirectAccess implements AutoCloseable {
     }
 
     CompletableFuture<Channel> createChannel(String group, String name) {
-        return request("/groups/" + Protocol.validateChannel(group) + "/channels", java.util.Map.of("name", name), 4096)
+        return createChannel(group, name, "text");
+    }
+
+    CompletableFuture<Channel> createChannel(String group, String name, String type) {
+        return request("/groups/" + Protocol.validateChannel(group) + "/channels", java.util.Map.of("name", name, "type", type), 4096)
                 .thenApply(bytes -> decode(bytes, Channel.class));
     }
 
@@ -215,6 +222,7 @@ final class DirectAccess implements AutoCloseable {
         try {
             var request = HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(25))
                     .header("Authorization", "Bearer " + token);
+            if (path.startsWith("/groups")) request.header("X-Wavecove-Channel-Types", "1");
             if (path.startsWith("/direct/messages/")) request.header(DirectChat.IMAGE_HISTORY_HEADER, "1");
             if (tag != null) request.header("If-None-Match", tag);
             if (contentType != null) request.header("Content-Type", contentType);

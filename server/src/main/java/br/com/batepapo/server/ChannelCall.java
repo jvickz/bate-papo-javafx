@@ -7,33 +7,36 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Signaling for opted-in participants. Membership and sends are serialized by the Room monitor. */
 final class ChannelCall<M> {
     private static final int CAPACITY = 6;
-    private record Seat(String id, String channel) {}
+    private record Seat(String id, String channel, boolean screen) {}
     private final Object monitor;
     private final TurnCredentialsProvider turn;
     private final Function<M, String> name;
     private final Function<M, String> channel;
     private final BiConsumer<M, Event> send;
-    private final Consumer<Event> broadcast;
     private final Map<M, Seat> seats = new LinkedHashMap<>();
     private final Map<M, Map<String, M>> pairs = new HashMap<>();
 
     ChannelCall(Object monitor, TurnCredentialsProvider turn, Function<M, String> name, Function<M, String> channel,
-                BiConsumer<M, Event> send, Consumer<Event> broadcast) {
+                BiConsumer<M, Event> send) {
         this.monitor = monitor;
         this.turn = turn;
         this.name = name;
         this.channel = channel;
         this.send = send;
-        this.broadcast = broadcast;
     }
 
     boolean contains(M member) { return seats.containsKey(member); }
+
+    boolean screenPair(M member, String pairId) {
+        if (pairId == null) return false;
+        M other = pairs.getOrDefault(member, Map.of()).get(pairId);
+        return other != null && seats.get(member).screen() && seats.get(other).screen();
+    }
 
     void command(M member, Event e) {
         String room = channel.apply(member);
@@ -43,10 +46,10 @@ final class ChannelCall<M> {
         switch (e.type()) {
             case "confjoin" -> {
                 if (seat != null || seats.values().stream().filter(s -> s.channel().equals(room)).count() >= CAPACITY) {
-                    send.accept(member, event("conferror", e.id(), null, "Chamada ocupada ou lotada (6 pessoas).", room));
+                    send.accept(member, event("conferror", e.id(), null, "Não foi possível entrar na chamada.", room));
                     return;
                 }
-                var joining = new Seat(e.id(), room);
+                var joining = new Seat(e.id(), room, VoiceConfig.SCREEN_CAPABILITY.equals(e.text()));
                 seats.put(member, joining);
                 // A local development server can connect peers on the same network without TURN.
                 var credentials = turn == null ? CompletableFuture.completedFuture(List.<VoiceConfig.IceServer>of())
@@ -84,11 +87,12 @@ final class ChannelCall<M> {
             String id = UUID.randomUUID().toString();
             pairs.get(other).put(id, member);
             pairs.get(member).put(id, other);
-            send.accept(other, event("confpeer", id, name.apply(member), "answer", seat.channel()));
+            boolean screen = seat.screen() && seats.get(other).screen();
+            send.accept(other, event("confpeer", id, name.apply(member), screen ? "answer-screen" : "answer", seat.channel()));
             if (pairs.getOrDefault(member, Map.of()).containsKey(id))
-                send.accept(member, event("confpeer", id, name.apply(other), "offer", seat.channel()));
+                send.accept(member, event("confpeer", id, name.apply(other), screen ? "offer-screen" : "offer", seat.channel()));
         }
-        broadcast.accept(roster(seat.channel()));
+        sendRoster(seat.channel());
     }
 
     void leave(M member) {
@@ -101,13 +105,17 @@ final class ChannelCall<M> {
             if (remaining != null && remaining.remove(entry.getKey()) != null)
                 send.accept(other, event("confleft", entry.getKey(), name.apply(member), null, seat.channel()));
         }
-        broadcast.accept(roster(seat.channel()));
+        sendRoster(seat.channel());
     }
 
-    Event roster(String room) {
-        var names = pairs.keySet().stream().filter(m -> room.equals(channel.apply(m))).map(name)
+    private void sendRoster(String room) {
+        var participants = pairs.keySet().stream().filter(m -> room.equals(channel.apply(m))).toList();
+        var names = participants.stream().map(name)
                 .sorted(String.CASE_INSENSITIVE_ORDER).toList();
-        return new Event("confroster", null, null, null, null, null, names, null, room);
+        var roster = new Event("confroster", null, null, null, null, null, names, null, room);
+        for (M member : participants) {
+            if (pairs.containsKey(member) && room.equals(channel.apply(member))) send.accept(member, roster);
+        }
     }
 
     private static Event event(String type, String id, String name, String text, String room) {

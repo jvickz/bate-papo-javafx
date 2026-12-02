@@ -1,8 +1,16 @@
-WAVECOVE 1.11 — CHAMADA PRIVADA
+WAVECOVE 1.15 — CHAMADAS
+
+CHAMADA DO CANAL
+
+Escolha o grupo e entre no canal. Clique no botão da chamada para participar.
+Para mostrar sua tela aos demais na chamada, use Compartilhar tela e escolha
+a fonte. Parar compartilhamento mantém a chamada por voz.
+
+CHAMADA PRIVADA
 
 Para conversar por voz, os dois participantes precisam usar o Wavecove 1.7 ou posterior, entrar com suas próprias contas e escolher o mesmo canal. O servidor precisa ter o serviço de voz configurado.
 
-1. Na lista de participantes, selecione a outra pessoa e use Ligar.
+1. Em Membros do grupo, selecione a outra pessoa e use Ligar.
 2. A outra pessoa verá quem está ligando e poderá aceitar ou recusar.
 3. O microfone só abre após o aceite. Aguarde o estado de chamada conectada.
 4. Silenciar interrompe o envio do seu microfone; você continua ouvindo.

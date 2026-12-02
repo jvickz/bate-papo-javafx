@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.14.1.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.15.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -49,7 +49,7 @@ O link carrega a chave no trecho após `#`. O navegador retira esse trecho da ba
 ## Conversas privadas e entrega offline
 
 1. As duas pessoas criam suas contas no mesmo servidor. Cada pessoa usa sua própria conta.
-2. Seu nome de login também é o ID da conta, no formato `@usuario`. Na tela de conversa, abra **Adicionar amigo**, digite o ID da outra pessoa e clique em **Buscar**. Use **Adicionar** para salvar a conta em **Amigos**, ou **Conversar** para abrir o privado. No Windows, você também pode abrir o privado pela lista de participantes do canal.
+2. Seu nome de login também é o ID da conta, no formato `@usuario`. Na tela de conversa, abra **Adicionar amigo**, digite o ID da outra pessoa e clique em **Buscar**. Use **Adicionar** para salvar a conta em **Amigos**, ou **Conversar** para abrir o privado. No Windows, você também pode abrir o privado por **Membros do grupo**.
 3. Escreva a mensagem e clique em **Enviar** ou pressione **Enter**. Use **Shift+Enter** para mudar de linha. Quando aparecer **✓ Salva**, a mensagem estará no histórico da outra conta, inclusive se a pessoa estiver desconectada. No próximo acesso, **Conversas privadas** mostra quantas conversas têm novidades.
 4. Use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. Se marcar **Visualização única**, apenas o destinatário pode abrir a imagem e o servidor remove os dados da imagem ao autorizar a primeira abertura.
 4. Abra a conversa para ler e responder. **Carregar anteriores** recupera as mensagens mais antigas. O histórico continua disponível ao fechar o aplicativo, trocar de computador ou reiniciar o servidor.
@@ -58,13 +58,13 @@ O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servido
 
 ## Criar canais e testar uma conversa
 
-Selecione um grupo na lateral para ver seus canais. Cada grupo tem seu próprio canal inicial. O servidor só entrega a lista, a presença e as mensagens do canal a quem tem acesso. O grupo pessoal pertence a uma única conta.
+Cada grupo começa com **#geral**, um canal de texto. Ao criar outro canal, o dono escolhe **Texto** ou **Voz**. **Membros do grupo** lista as contas que pertencem ao grupo, inclusive quem está desconectado. O espaço pessoal pertence a uma única conta.
 
 Para testar com duas contas, crie um grupo compartilhado, adicione a segunda conta e abra o mesmo canal nas duas sessões. O grupo, seus canais e a associação dos membros ficam no banco. O histórico de mensagens de canal e os rascunhos ficam na sessão.
 
-Na chamada do canal, até seis membros podem participar por voz. Cada pessoa escolhe quando entrar, silenciar o próprio microfone ou sair. Trocar de canal ou perder a conexão encerra a participação. As mensagens diretas e a Sala da Cachoeira abrem dentro da própria janela.
+Na chamada do canal, até seis membros podem participar por voz. Use **Compartilhar tela** dentro da chamada para selecionar o que transmitir. Ao parar o compartilhamento, a conversa por voz continua. Trocar de canal ou perder a conexão encerra a participação. As mensagens diretas e a Sala da Cachoeira abrem dentro da própria janela.
 
-Na versão 1.10, use **⋯ → Responder** para incluir uma citação. Cancelar a citação preserva o texto digitado. Para mencionar alguém, selecione a pessoa em **Participantes** e clique em **Mencionar**. A mensagem aparece no canal para todos que estiverem nele.
+Na versão 1.10, use **⋯ → Responder** para incluir uma citação. Cancelar a citação preserva o texto digitado. Para mencionar alguém, selecione a pessoa em **Membros do grupo** e clique em **Mencionar**. A mensagem aparece no canal para todos que estiverem nele.
 
 Use **Buscar** ou **Ctrl+F** para localizar mensagens por trecho, autor ou nome de arquivo no histórico recebido daquele canal. **Anterior** e **Próxima** percorrem os resultados, e **Esc** fecha a busca.
 
@@ -114,7 +114,7 @@ Cadastre uma conta diferente em cada janela para testar o servidor local. Para f
 
 As ferramentas ficam no cache do usuário `%LOCALAPPDATA%\BatePapo\build-tools`, sem alteração global do PATH ou JAVA_HOME. O bootstrap verifica SHA-256 do JDK e SHA-512 do Maven. Dependências são resolvidas pelo Maven Central.
 
-Para verificar a chamada coletiva no Windows com microfones sintéticos, execute o teste abaixo após gerar os JARs. Ele usa Edge, Python com Playwright e um banco temporário. O teste verifica áudio recebido por três navegadores e também pelo cliente nativo.
+Para verificar a chamada coletiva, execute o teste abaixo após gerar os JARs. Ele usa Edge, Python com Playwright e um banco temporário. Microfones e monitores sintéticos permitem verificar o áudio e as telas em ambos os sentidos entre os navegadores e o Windows, inclusive quando alguém entra durante o compartilhamento.
 
 ```powershell
 python scripts/test-group-voice.py --desktop-jar client/target/client-1.0.0.jar
@@ -149,7 +149,7 @@ Para outro provedor, execute a imagem Docker atrás de um proxy HTTPS que aceite
 - Usuários de 3 a 24 caracteres. Cada nome é único, independentemente de maiúsculas e minúsculas. Uma conexão de chat por conta.
 - Mensagens de até 2000 caracteres Unicode; 5 mensagens por segundo por cliente.
 - Quadros JSON de até 16 KiB, filas limitadas e autenticação em até 10 segundos.
-- Presença, heartbeat e reconexão com espera crescente de até 30 segundos.
+- Heartbeat e reconexão com espera crescente de até 30 segundos.
 - Mensagens pendentes expiram após 15 segundos sem confirmação. Não são reenviadas automaticamente.
 - “Confirmada pelo servidor” não significa lida nem recebida por alguém que estava offline.
 - Nos canais de grupo, o histórico fica na memória do cliente, até 500 itens por canal e 20 canais. Sair ou fechar limpa esse histórico.

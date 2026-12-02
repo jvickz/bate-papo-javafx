@@ -350,7 +350,7 @@ final class VoiceController {
             else if (!available) text = availability;
             else if (notice != null) text = notice;
             else if (canInvite()) text = "Ligar para " + selected + ".";
-            else text = "Selecione outro participante para ligar.";
+            else text = "Escolha alguém em Membros do grupo para ligar.";
             render.accept(new View(Phase.IDLE, canInvite(), false, text, null, null, false, Sharing.OFF, false));
             return;
         }

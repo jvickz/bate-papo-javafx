@@ -1,8 +1,8 @@
 # Wavecove Web
 
-O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Cada conta tem seu espaço pessoal. Crie um grupo, adicione membros e organize os assuntos em canais. A lista de participantes mostra quem está naquele canal. No celular, toque em **Canais de texto** ou **Participantes** para abrir a lista correspondente. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
+O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Cada conta tem seu espaço pessoal. Crie um grupo, adicione membros e organize os assuntos em canais. Em **Membros do grupo**, consulte as contas que pertencem ao grupo, inclusive as que estão desconectadas. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
 
-Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Use a chamada do canal para conversar por voz com até seis membros. O aplicativo para Windows também oferece anexos nos canais e compartilhamento de tela em chamadas individuais.
+Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Crie um canal de texto ou de voz. Na chamada do canal, até seis pessoas podem conversar e compartilhar a tela. Cada pessoa escolhe o que transmitir e quando parar. O aplicativo para Windows também oferece anexos nos canais e compartilhamento de tela em chamadas individuais.
 
 ## Sala da Cachoeira sem conta
 

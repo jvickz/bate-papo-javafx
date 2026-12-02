@@ -260,13 +260,18 @@ class ChatAppTest {
             try {
                 sharedGroup(caller, "Beto");
                 enterSharedGroup(recipient);
+                fx(() -> {
+                    ((ToggleButton) caller.getScene().lookup("#showGroupMembers")).fire();
+                    ((ToggleButton) recipient.getScene().lookup("#showGroupMembers")).fire();
+                    return null;
+                });
                 awaitFx(() -> {
-                    var list = (ListView<?>) caller.getScene().lookup("#participants");
+                    var list = (ListView<?>) caller.getScene().lookup("#groupMembers");
                     return list != null && list.getItems().contains("Beto")
                             && caller.getScene().lookup("#composer") instanceof TextArea field && !field.isDisabled();
                 });
                 fx(() -> {
-                    var list = (ListView<?>) caller.getScene().lookup("#participants");
+                    var list = (ListView<?>) caller.getScene().lookup("#groupMembers");
                     list.getSelectionModel().select(list.getItems().indexOf("Alice"));
                     assertTrue(caller.getScene().lookup("#voiceCall").isDisabled(), "Você não pode ligar para si");
                     list.getSelectionModel().select(list.getItems().indexOf("Beto"));
@@ -288,7 +293,7 @@ class ChatAppTest {
                     composer.positionCaret(composer.getLength());
                     mention.fire();
                     assertEquals("Oi @Beto, tudo bem? @Beto ", composer.getText());
-                    assertEquals("Beto", ((ListView<?>) scene.lookup("#participants")).getSelectionModel().getSelectedItem());
+                    assertEquals("Beto", ((ListView<?>) scene.lookup("#groupMembers")).getSelectionModel().getSelectedItem());
                     assertFalse(((ListView<?>) scene.lookup("#messages")).getItems().toString().contains("Oi @Beto"));
                     composer.clear();
                     ((Button) caller.getScene().lookup("#voiceCall")).fire();
@@ -309,7 +314,7 @@ class ChatAppTest {
                 awaitFx(() -> caller.getScene().lookup("#voiceCall").isVisible()
                         && !caller.getScene().lookup("#voiceCall").isDisabled());
                 fx(() -> {
-                    var list = (ListView<?>) recipient.getScene().lookup("#participants");
+                    var list = (ListView<?>) recipient.getScene().lookup("#groupMembers");
                     list.getSelectionModel().select(list.getItems().indexOf("Alice"));
                     var returnCall = (Button) recipient.getScene().lookup("#voiceCall");
                     assertFalse(returnCall.isDisabled());
@@ -562,13 +567,38 @@ class ChatAppTest {
     private static final class UiVoiceEngine implements VoiceEngine {
         private boolean muted;
         private boolean closed;
-        private Consumer<String> states;
+        private Consumer<String> states, signals;
+        private Consumer<Frame> viewer;
+        private Screen shared;
+        private boolean screenCapable;
 
         UiVoiceEngine(List<UiVoiceEngine> instances) { instances.add(this); }
 
-        @Override public void start(VoiceConfig config, Consumer<String> signals,
-                                    Consumer<String> states) { this.states = states; states.accept("connected"); }
-        @Override public void signal(String payload) {}
+        @Override public void enableScreenSharing(boolean supported) { screenCapable = supported; }
+        @Override public void start(VoiceConfig config, Consumer<String> signals, Consumer<String> states) {
+            this.states = states;
+            this.signals = signals;
+            states.accept("connected");
+        }
+        @Override public CompletableFuture<List<Screen>> screens() {
+            return CompletableFuture.completedFuture(List.of(new Screen(1, "Monitor 1"), new Screen(2, "Monitor 2")));
+        }
+        @Override public void startScreen(Screen screen, boolean includeAudio) {
+            assertTrue(screenCapable);
+            shared = screen;
+            signals.accept(ScreenSignal.START);
+            states.accept("screenstarted");
+        }
+        @Override public void stopScreen() {
+            shared = null;
+            signals.accept(ScreenSignal.STOP);
+            states.accept("screenstopped");
+        }
+        @Override public void signal(String payload) {
+            if (ScreenSignal.START.equals(payload)) states.accept("remotescreenstarted");
+            else if (ScreenSignal.STOP.equals(payload)) states.accept("remotescreenstopped");
+        }
+        @Override public void onScreenFrame(Consumer<Frame> viewer) { this.viewer = viewer; }
         @Override public void setMuted(boolean muted) { this.muted = muted; }
         @Override public void close() { closed = true; }
     }
@@ -589,7 +619,31 @@ class ChatAppTest {
                 sharedGroup(a, "Beto", "Coral");
                 enterSharedGroup(b);
                 enterSharedGroup(c);
-                fx(() -> { ((Button) a.getScene().lookup("#channelCallAction")).fire(); return null; });
+                fx(() -> {
+                    var scene = a.getScene();
+                    assertTrue(scene.lookup("#channelCall").isVisible());
+                    ((ComboBox<?>) scene.lookup("#channelType")).getSelectionModel().select(1);
+                    ((TextField) scene.lookup("#channelName")).setText("Convés");
+                    ((Button) scene.lookup("#createChannel")).fire();
+                    return null;
+                });
+                awaitFx(() -> a.getScene().lookup("#voiceChannel") != null);
+                for (var member : List.of(b, c)) {
+                    awaitFx(() -> groupSelector(member).getValue().channels().stream().anyMatch(ch -> ch.voice() && ch.name().equals("Convés")));
+                    fx(() -> {
+                        ((ListView<String>) member.getScene().lookup("#channels")).getSelectionModel().select(channelId(member, "Convés"));
+                        return null;
+                    });
+                    awaitFx(() -> member.getScene().lookup("#voiceChannel") != null);
+                }
+                fx(() -> {
+                    assertNull(a.getScene().lookup("#messages"));
+                    assertTrue(a.getScene().lookup("#composer").isDisabled());
+                    assertTrue(first.isEmpty() && second.isEmpty() && third.isEmpty());
+                    assertFalse(a.getScene().lookup("#channelCallMute").isVisible());
+                    ((Button) a.getScene().lookup("#channelCallAction")).fire();
+                    return null;
+                });
                 awaitFx(() -> a.getScene().lookup("#channelCallMute").isVisible());
                 fx(() -> {
                     ((Button) a.getScene().lookup("#channelCallMute")).fire();
@@ -597,7 +651,32 @@ class ChatAppTest {
                     return null;
                 });
                 awaitFx(() -> first.size() == 1 && second.size() == 1);
-                fx(() -> { ((Button) c.getScene().lookup("#channelCallAction")).fire(); return null; });
+                awaitFx(() -> a.getScene().lookup("#channelShareScreen").isVisible());
+                fx(() -> { ((Button) a.getScene().lookup("#channelShareScreen")).fire(); return null; });
+                awaitFx(() -> javafx.stage.Window.getWindows().stream().anyMatch(w -> "screenPicker".equals(w.getScene().getRoot().getId())));
+                fx(() -> {
+                    assertNull(first.getFirst().shared);
+                    var dialog = screenPicker();
+                    ((ComboBox<?>) dialog.lookup(".combo-box")).getSelectionModel().select(1);
+                    ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                    return null;
+                });
+                awaitFx(() -> b.getScene().lookup("#watchScreen-Alice") != null);
+                fx(() -> {
+                    ((Button) b.getScene().lookup("#watchScreen-Alice")).fire();
+                    assertNotNull(second.getFirst().viewer);
+                    second.getFirst().viewer.accept(new VoiceEngine.Frame(4, 4, new byte[64]));
+                    ((Button) c.getScene().lookup("#channelCallAction")).fire();
+                    return null;
+                });
+                awaitFx(() -> b.getScene().lookup("#channelScreenImage") instanceof ImageView image && image.getImage() != null);
+                awaitFx(() -> c.getScene().lookup("#watchScreen-Alice") != null);
+                fx(() -> {
+                    assertTrue(first.stream().allMatch(peer -> new VoiceEngine.Screen(2, "Monitor 2").equals(peer.shared)));
+                    ((Button) a.getScene().lookup("#channelShareScreen")).fire();
+                    return null;
+                });
+                awaitFx(() -> b.getScene().lookup("#channelScreenImage") == null && c.getScene().lookup("#watchScreen-Alice") == null);
                 awaitFx(() -> first.size() == 2 && second.size() == 2 && third.size() == 2);
                 fx(() -> {
                     assertTrue(first.stream().allMatch(peer -> peer.muted));
@@ -612,6 +691,11 @@ class ChatAppTest {
                     return null;
                 });
                 awaitFx(() -> second.stream().allMatch(peer -> peer.closed) && first.stream().allMatch(peer -> peer.closed));
+                fx(() -> {
+                    ((Button) a.getScene().lookup("#channelCallAction")).fire();
+                    assertEquals("Chamada de voz do canal", ((Label) a.getScene().lookup("#channelCallStatus")).getText());
+                    return null;
+                });
             } finally {
                 fx(() -> { appA.stop(); appB.stop(); appC.stop(); a.close(); b.close(); c.close(); return null; });
             }
@@ -773,6 +857,9 @@ class ChatAppTest {
                 sharedGroup(sender, "Convidada");
                 fx(() -> { ((Button) receiver.getScene().lookup("#signOut")).fire(); return null; });
                 fx(() -> {
+                    ((ToggleButton) sender.getScene().lookup("#showGroupMembers")).fire();
+                    assertTrue(((ListView<?>) sender.getScene().lookup("#groupMembers")).getItems().contains("Convidada"));
+                    assertFalse(((Label) sender.getScene().lookup("#conversationInfo")).getText().contains("online"));
                     ((TextField) sender.getScene().lookup("#channelName")).setText("amigos");
                     ((Button) sender.getScene().lookup("#createChannel")).fire();
                     return null;
@@ -796,7 +883,7 @@ class ChatAppTest {
                 });
                 awaitFx(() -> receiver.getScene().lookup("#channelHeading") instanceof Label channel
                         && "#amigos".equals(channel.getText())
-                        && ((ListView<?>) receiver.getScene().lookup("#participants")).getItems().contains("Marina"));
+                        && ((ListView<?>) receiver.getScene().lookup("#groupMembers")).getItems().contains("Marina"));
             } finally { fx(() -> { guest.stop(); alice.stop(); receiver.close(); sender.close(); return null; }); }
         }
     }

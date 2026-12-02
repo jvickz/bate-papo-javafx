@@ -1,4 +1,4 @@
-WAVECOVE 1.14.1 — WINDOWS x64
+WAVECOVE 1.15.0 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -14,9 +14,9 @@ WAVECOVE 1.14.1 — WINDOWS x64
 
 3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wavecove.
 
-4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Selecione o grupo e o canal na lateral. O responsável pelo grupo pode criar mais canais.
+4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Selecione o grupo e o canal na lateral. Quem criou o grupo pode dar nome a outro canal e escolher Texto ou Voz. Membros do grupo mostra todas as contas que pertencem a ele.
 
-5. No canal, você pode enviar mensagens e participar da chamada coletiva com até seis pessoas. Para abrir um privado, selecione a pessoa e abra a conversa na mesma janela.
+5. Use um canal de texto para enviar mensagens e um canal de voz para se reunir. Entre na chamada coletiva e clique em Compartilhar tela para escolher o que mostrar. Até seis pessoas podem participar da chamada.
 
 FOTO DE PERFIL
 
@@ -44,7 +44,7 @@ MENSAGENS ENTRE CONTAS
 Seu ID é o seu nome de login com @. Clique em Adicionar amigo, digite
 o ID da outra conta e clique em Buscar. Use Adicionar para salvar a
 pessoa em Amigos ou Conversar para abrir a conversa.
-Quem está na lista de participantes também tem o botão Privado. Escreva a
+Em Membros do grupo, selecione a conta e use Privado. Escreva a
 mensagem e clique em Enviar. Quando aparecer “Salva”, a mensagem estará
 guardada na conversa. A outra pessoa pode estar offline, desde que ela já
 tenha uma conta nesse servidor.
@@ -64,7 +64,7 @@ Use ⋯ → Responder para citar uma mensagem. Digite sua resposta e envie.
 Cancelar a citação preserva o que você escreveu. O limite de 2000 caracteres
 inclui a citação. Ela é enviada como parte da sua mensagem.
 
-Selecione alguém na lista de participantes e clique em Mencionar para inserir
+Selecione alguém em Membros do grupo e clique em Mencionar para inserir
 @usuario no rascunho. Os participantes daquele canal recebem a mensagem.
 
 Use Buscar ou Ctrl+F para procurar texto, @usuário ou nome de arquivo entre
@@ -100,9 +100,8 @@ O servidor autentica cada conta. A conexão com o servidor online usa HTTPS/WSS.
 O histórico e o rascunho ficam separados por canal durante a sessão,
 somente na memória: até 500 itens por canal, em no máximo 20 canais.
 Trocar de canal preserva esses dados para quando você voltar.
-Sair da sala ou fechar o aplicativo limpa esse histórico dos canais públicos.
-As mensagens públicas enviadas durante sua ausência não serão recuperadas.
-Os canais criados somem se o servidor reiniciar; você retorna ao canal geral.
+Sair da conta ou fechar o aplicativo limpa o histórico local dos canais.
+O servidor guarda os grupos, seus membros e os canais criados.
 
 O programa precisa de um servidor publicado para conversar pela internet.
 localhost serve apenas para testes no mesmo computador.

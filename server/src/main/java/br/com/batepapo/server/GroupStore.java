@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Group metadata and membership share the account database and commit together. */
 final class GroupStore {
-    record Channel(String id, String name) {}
+    record Channel(String id, String name, String type) {}
     record Group(String id, String name, String owner, boolean personal, List<Channel> channels, List<String> members) {}
     static final class Denied extends RuntimeException {
         Denied() { super("Somente o dono do grupo pode fazer isso."); }
@@ -41,6 +41,10 @@ final class GroupStore {
                     title VARCHAR(128) NOT NULL,
                     UNIQUE(group_id, position_no)
                 )
+                """);
+            sql.executeUpdate("""
+                ALTER TABLE wavecove.group_channels ADD COLUMN IF NOT EXISTS channel_type VARCHAR(5)
+                DEFAULT 'text' NOT NULL CHECK (channel_type IN ('text','voice'))
                 """);
         } catch (SQLException ex) {
             throw new IllegalArgumentException("Banco de grupos indisponível. Confira a conexão e as permissões.");
@@ -126,15 +130,15 @@ final class GroupStore {
         // Read titles, channels and members in one statement so concurrent edits share one snapshot.
         String entries = """
                 JOIN (
-                    SELECT group_id,0 AS kind,position_no,id AS detail_id,title AS detail_name
+                    SELECT group_id,0 AS kind,position_no,id AS detail_id,title AS detail_name,channel_type
                     FROM wavecove.group_channels
                     UNION ALL
-                    SELECT gm.group_id,1,0,gm.member_key,member_account.display_name
+                    SELECT gm.group_id,1,0,gm.member_key,member_account.display_name,NULL
                     FROM wavecove.group_members gm
                     JOIN wavecove.accounts member_account ON gm.member_key=member_account.username_key
                 ) detail ON detail.group_id=g.id
                 """;
-        try (var sql = statement(db, "SELECT g.id,g.title,a.display_name,g.personal_owner,detail.kind,detail.detail_id,detail.detail_name"
+        try (var sql = statement(db, "SELECT g.id,g.title,a.display_name,g.personal_owner,detail.kind,detail.detail_id,detail.detail_name,detail.channel_type"
                 + VISIBLE + " JOIN wavecove.accounts a ON a.username_key=g.owner_key " + entries + condition
                 + " ORDER BY CASE WHEN g.personal_owner IS NULL THEN 1 ELSE 0 END,g.title,g.id,detail.kind,detail.position_no,detail.detail_id", params);
              var rows = sql.executeQuery()) {
@@ -146,7 +150,7 @@ final class GroupStore {
                             new ArrayList<>(), new ArrayList<>());
                     groups.put(groupId, result);
                 }
-                if (rows.getInt(5) == 0) result.channels().add(new Channel(rows.getString(6), rows.getString(7)));
+                if (rows.getInt(5) == 0) result.channels().add(new Channel(rows.getString(6), rows.getString(7), rows.getString(8)));
                 else result.members().add(rows.getString(7));
             }
         }
@@ -219,8 +223,10 @@ final class GroupStore {
         });
     }
 
-    Group addChannel(String name, String group, String rawTitle) throws SQLException {
+    Group addChannel(String name, String group, String rawTitle, String type) throws SQLException {
         String user = key(name), channelTitle = title(rawTitle);
+        if (!"text".equals(type) && !"voice".equals(type))
+            throw new IllegalArgumentException("Escolha um canal de texto ou voz.");
         return transaction(db -> {
             lockOwnedGroup(db, user, group);
             int position = 0;
@@ -232,11 +238,12 @@ final class GroupStore {
                 }
             }
             if (position >= 20) throw new IllegalStateException("O grupo atingiu o limite de 20 canais.");
-            try (var sql = db.prepareStatement("INSERT INTO wavecove.group_channels(id,group_id,position_no,title) VALUES(?,?,?,?)")) {
+            try (var sql = db.prepareStatement("INSERT INTO wavecove.group_channels(id,group_id,position_no,title,channel_type) VALUES(?,?,?,?,?)")) {
                 sql.setString(1, id());
                 sql.setString(2, group);
                 sql.setInt(3, position);
                 sql.setString(4, channelTitle);
+                sql.setString(5, type);
                 sql.executeUpdate();
             }
             return readGroups(db, user, group).getFirst();

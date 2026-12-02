@@ -83,15 +83,17 @@ def local_server(jar):
 
 
 def launch_browser(engine, explicit_path):
+    options = {"headless": True, "args": ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                                         "--autoplay-policy=no-user-gesture-required"]}
     if explicit_path:
-        return engine.launch(executable_path=str(explicit_path.resolve()), headless=True)
+        return engine.launch(executable_path=str(explicit_path.resolve()), **options)
     for env_var in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
         base = os.getenv(env_var)
         if base:
             edge = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
             if edge.is_file():
-                return engine.launch(executable_path=str(edge), headless=True)
-    return engine.launch(headless=True)
+                return engine.launch(executable_path=str(edge), **options)
+    return engine.launch(**options)
 
 
 def account(page, user, password, *, register=False):
@@ -248,6 +250,88 @@ def bind_checks(context, url, errors):
     context.on("page", watch)
 
 
+def check_collective_screen(browser, url, a, b, errors):
+    def select_channel(page, label):
+        visible_drawer(page, "#channel-drawer")
+        page.locator("#channels").get_by_role("button", name=label, exact=True).click()
+
+    def video_received(page, owner):
+        selector = f'.conference-screens figure[data-owner="{owner}"] video'
+        expect(page.locator(selector)).to_be_visible()
+        page.wait_for_function("""selector => {
+          const video = document.querySelector(selector);
+          return video?.videoWidth > 0 && video.getVideoPlaybackQuality().totalVideoFrames > 1;
+        }""", arg=selector, timeout=25000)
+
+    with browser.new_context(locale="pt-BR", permissions=["microphone"]) as third:
+        bind_checks(third, url, errors)
+        c = third.new_page()
+        c.goto(url)
+        account(c, "Lara", secrets.token_urlsafe(25), register=True)
+        a.locator("#member-name").fill("Lara")
+        a.locator("#member-form button").click()
+        c.locator("#group-select").select_option(label="Turma da trilha")
+        a.locator("details.create-channel > summary").click()
+        a.locator("#channel-name").fill("Encontro")
+        a.locator("#channel-type").select_option("voice")
+        a.locator("#channel-create").click()
+        expect(a.locator("#channel-title")).to_have_text("Voz · Encontro")
+        for page in (b, c):
+            select_channel(page, "Voz · Encontro")
+        for page in (a, b, c):
+            expect(page.locator("#text-compose")).to_be_hidden()
+            expect(page.locator("#group-members li")).to_have_text(["@Caio", "@Lara", "@Marina"])
+            page.context.grant_permissions(["microphone"])
+            # A deterministic display source replaces only the OS picker. The normal
+            # WebRTC stack still negotiates, encrypts, transports and decodes the frames.
+            page.evaluate("""() => {
+              Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {value: async () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 240; canvas.height = 160;
+                const ctx = canvas.getContext('2d');
+                let count = 0;
+                const paint = () => {
+                  ctx.fillStyle = ++count % 2 ? 'green' : 'blue';
+                  ctx.fillRect(0, 0, canvas.width, canvas.height);
+                };
+                paint();
+                const stream = canvas.captureStream(12);
+                const track = stream.getVideoTracks()[0];
+                const timer = setInterval(() => {
+                  if (track.readyState === 'ended') clearInterval(timer);
+                  else paint();
+                }, 90);
+                window.testDisplayTrack = track;
+                return stream;
+              }});
+            }""")
+        a.get_by_role("button", name="Entrar na chamada", exact=True).click()
+        a.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        for page in (b, c):
+            page.get_by_role("button", name="Entrar na chamada", exact=True).click()
+            video_received(page, "Marina")
+        b.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        for page in (a, c):
+            video_received(page, "Caio")
+        b.get_by_role("button", name="Parar compartilhamento", exact=True).click()
+        assert b.evaluate("testDisplayTrack.readyState === 'ended'")
+        for page in (a, c):
+            expect(page.get_by_label("Tela de @Caio")).to_have_count(0)
+        b.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        video_received(c, "Caio")
+        b.evaluate("() => { testDisplayTrack.stop(); testDisplayTrack.dispatchEvent(new Event('ended')); }")
+        expect(c.get_by_label("Tela de @Caio")).to_have_count(0)
+        select_channel(a, "# trilhas")
+        for page in (b, c):
+            expect(page.get_by_label("Tela de @Marina")).to_have_count(0)
+        assert a.evaluate("testDisplayTrack.readyState === 'ended'")
+        for page in (b, c):
+            page.get_by_role("button", name="Sair da chamada", exact=True).click()
+        select_channel(b, "# trilhas")
+        expect(a.locator("#text-compose")).to_be_visible()
+        expect(a.get_by_role("button", name="Entrar na chamada", exact=True)).to_be_visible()
+
+
 def exercise(browser, url, screenshots):
     first = browser.new_context(viewport={"width": 1320, "height": 830}, locale="pt-BR")
     second = browser.new_context(viewport={"width": 390, "height": 844}, locale="pt-BR", has_touch=True)
@@ -264,7 +348,7 @@ def exercise(browser, url, screenshots):
         account(a, "Marina", password, register=True)
         account(b, "Caio", password, register=True)
         for page in (a, b):
-            expect(page.locator("#member-count")).to_have_text("1")
+            expect(page.locator("#group-members li")).to_have_count(1)
             expect(page.locator("#group-select option")).to_have_count(1)
             expect(page.locator("#channel-title")).to_have_text("#geral")
         personal_note = "Anotação da Marina no espaço pessoal."
@@ -276,7 +360,6 @@ def exercise(browser, url, screenshots):
         expect(a.locator("#channel-context")).to_contain_text("Turma da trilha")
         expect(a.locator("#messages").get_by_text(personal_note, exact=True)).to_have_count(0)
         expect(b.locator("#group-select option")).to_have_count(1)
-        visible_drawer(a, "#group-members-panel")
         a.locator("#member-name").fill("@Caio")
         a.locator("#member-form button").click()
         expect(a.locator("#group-members")).to_contain_text("@Caio")
@@ -284,8 +367,8 @@ def exercise(browser, url, screenshots):
         b.locator("#group-select").select_option(label="Turma da trilha")
         expect(b.locator("#channel-context")).to_contain_text("Turma da trilha")
         for page in (a, b):
-            expect(page.locator("#member-count")).to_have_text("2")
-            expect(page.locator("#members li")).to_have_text(["Caio", "Marina"])
+            expect(page.locator("#group-members li")).to_have_text(["@Caio", "@Marina"])
+            expect(page.get_by_text("Online no canal")).to_have_count(0)
         hello = "Alguém já passou pela trilha da cachoeira?"
         reply = "Passei ontem. A vista lá de cima vale a caminhada!"
         send_channel(a, hello)
@@ -298,7 +381,7 @@ def exercise(browser, url, screenshots):
         a.locator("#channel-name").fill("trilhas")
         a.locator("#channel-create").click()
         expect(a.locator("#channel-title")).to_have_text("#trilhas")
-        expect(b.locator("#members li")).to_have_text(["Caio"])
+        expect(b.locator("#group-members li")).to_have_text(["@Caio", "@Marina"])
         restricted = "Podemos combinar a caminhada por aqui."
         send_channel(a, restricted)
         general_only = "Vou deixar o convite no canal de trilhas."
@@ -308,7 +391,6 @@ def exercise(browser, url, screenshots):
         visible_drawer(b, "#channel-drawer")
         b.locator("#channels").get_by_role("button", name="# trilhas", exact=True).click()
         expect(b.locator("#channel-title")).to_have_text("#trilhas")
-        expect(a.locator("#member-count")).to_have_text("2")
         plan = "Conheço um mirante perto da queda. Vamos no sábado?"
         send_channel(b, plan)
         expect(a.locator("#messages").get_by_text(plan, exact=True)).to_be_visible()
@@ -331,10 +413,11 @@ def exercise(browser, url, screenshots):
         a.wait_for_function("(first) => document.querySelector('#conversation-scene').toDataURL() !== first", arg=frame)
         capture(a, screenshots, "web-canal.png")
         capture(b, screenshots, "web-canal-mobile.png")
+        check_collective_screen(browser, url, a, b, errors)
 
         b.locator("#logout-button").click()
         expect(b.locator("#auth-view")).to_be_visible()
-        expect(a.locator("#member-count")).to_have_text("1")
+        expect(a.locator("#group-members")).to_contain_text("@Caio")
         a.locator("#add-friend").click()
         expect(a.locator("#channel-workspace")).to_be_hidden()
         expect(a.locator("dialog[open]")).to_have_count(0)
@@ -425,7 +508,7 @@ def main():
                 print("OK: salas sem conta criadas no navegador e no Windows, mensagens nos dois sentidos e encerramento.")
         finally:
             browser.close()
-    print("OK: cadastro, login, espaço pessoal, grupos privados, membros por ID, canais isolados, navegação entre conversas, DMs offline, imagens, logout e layout móvel.")
+    print("OK: cadastro, login, grupos privados, membros por ID, canais de texto e voz, duas telas compartilhadas em uma chamada de três pessoas, DMs, imagens, logout e layout móvel.")
 
 
 if __name__ == "__main__":

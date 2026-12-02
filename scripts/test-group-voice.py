@@ -20,6 +20,21 @@ const NativePeer = window.RTCPeerConnection;
 window.RTCPeerConnection = class extends NativePeer {
     constructor(...args) { super(...args); window.testVoicePeers.push(this); }
 };
+// Only the test page's generated canvas is shared. Never capture the real desktop.
+navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const ctx = canvas.getContext("2d");
+    const draw = () => { ctx.fillStyle = "#00ff00"; ctx.fillRect(0, 0, 320, 180); };
+    draw();
+    const timer = setInterval(draw, 80);
+    const stream = canvas.captureStream(12);
+    const track = stream.getVideoTracks()[0];
+    const stop = track.stop.bind(track);
+    track.stop = () => { clearInterval(timer); stop(); };
+    return stream;
+};
 """
 inbound = """async () => {
   let total = 0;
@@ -43,7 +58,25 @@ def check_audio(page, count):
 
 
 
-def check_windows(url, jar, host, pages):
+def join_call(page):
+    page.get_by_role("button", name="Entrar na chamada", exact=True).click()
+
+
+def expect_screen(page, owner, color):
+    page.wait_for_function("""([owner, color]) => {
+      const video = [...document.querySelectorAll(".conference-screens figure")]
+          .find(el => el.dataset.owner === owner)?.querySelector("video");
+      if (!video || video.readyState < 2 || !video.videoWidth) return false;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, 1, 1);
+      const [r, g] = ctx.getImageData(0, 0, 1, 1).data;
+      return color === 'red' ? r > 180 && g < 70 : g > 180 && r < 70;
+    }""", arg=[owner, color], timeout=35000)
+
+
+def check_windows(url, jar, host, pages, browser_name):
     name = "Desktop_" + secrets.token_hex(3)
     response = host.request.post(url + "/accounts/register", data={
         "username": name, "password": secrets.token_urlsafe(24)
@@ -53,8 +86,11 @@ def check_windows(url, jar, host, pages):
     host.locator("#member-name").fill(name)
     host.locator("#member-form button").click()
     expect(host.locator("#group-members")).to_contain_text(name)
-    groups = host.request.get(url + "/groups", headers={"Authorization": "Bearer " + token}).json()
-    channel = next(g for g in groups if g["name"] == "Equipe de voz")["channels"][0]["id"]
+    groups = host.request.get(url + "/groups", headers={
+        "Authorization": "Bearer " + token, "X-Wavecove-Channel-Types": "1"
+    }).json()
+    channels = next(g for g in groups if g["name"] == "Equipe de voz")["channels"]
+    channel = next(c["id"] for c in channels if c["type"] == "voice")
     java = Path(web["java_launcher"]())
     jar = jar.resolve()
     classpath = os.pathsep.join(map(str, [jar, jar.parent / "lib/*"]))
@@ -62,28 +98,50 @@ def check_windows(url, jar, host, pages):
     with tempfile.TemporaryDirectory(prefix="wavecove-conf-") as classes:
         subprocess.run([java.with_name("javac.exe"), "-encoding", "UTF-8", "-cp", classpath, "-d", classes, source], check=True)
         proc = subprocess.Popen([java, "-cp", classes + os.pathsep + classpath,
-            "br.com.batepapo.client.ConferenceDesktopPeer", url, name, channel, str(len(pages) - 1)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            "br.com.batepapo.client.ConferenceDesktopPeer", url, name, channel, str(len(pages) - 1), browser_name],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         result = queue.Queue()
-        threading.Thread(target=lambda: result.put(proc.stdout.readline().strip()), daemon=True).start()
-        try:
-            proc.stdin.write(token + "\n")
+        def read_output():
+            for line in proc.stdout:
+                result.put(line.strip())
+            result.put("NATIVE_PEER_EXITED")
+        threading.Thread(target=read_output, daemon=True).start()
+        def command(text):
+            proc.stdin.write(text + "\n")
             proc.stdin.flush()
+        try:
+            command(token)
             assert result.get(timeout=55) == "WINDOWS_AUDIO_OK", "Windows did not receive audio from each browser"
             for page in pages[:-1]:
                 check_audio(page, len(pages) - 1)
-            # The newcomer offers to the native peer, exercising both negotiation roles.
-            pages[-1].get_by_role("button", name="Participar da chamada", exact=True).click()
+            host.get_by_role("button", name="Compartilhar tela", exact=True).click()
+            expect_screen(pages[1], browser_name, "green")
+            command("receive")
+            assert result.get(timeout=60) == "WINDOWS_VIDEO_OK", "Windows failed to render the browser screen"
+            command("share")
+            for page in pages[:-1]:
+                expect_screen(page, name, "red")
+            # Join while both parties are presenting, then stop each independently.
+            join_call(pages[-1])
             for page in pages:
                 check_audio(page, len(pages))
-            proc.stdin.write("close\n")
-            proc.stdin.flush()
+            expect_screen(pages[-1], name, "red")
+            expect_screen(pages[-1], browser_name, "green")
+            host.get_by_role("button", name="Parar compartilhamento", exact=True).click()
+            for page in pages:
+                expect(page.locator(f'figure[data-owner="{browser_name}"]')).to_have_count(0)
+                expect_screen(page, name, "red")
+            command("stop")
+            for page in pages:
+                expect(page.locator(f'figure[data-owner="{name}"]')).to_have_count(0)
+                check_audio(page, len(pages))
+            command("close")
             assert proc.wait(timeout=12) == 0
         finally:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        print("OK: Windows received each browser audio stream, browsers decoded the Windows tone.")
+        print("OK: Windows and browsers decoded each other's screens, including a late joiner. Stopping screen sharing preserved audio.")
 
 
 def main():
@@ -114,19 +172,21 @@ def main():
         host.locator("#group-name").fill("Equipe de voz")
         host.locator("#group-form button").click()
         expect(host.locator("#group-select option:checked")).to_have_text("Equipe de voz")
-        panel = host.locator("#group-members-panel")
-        if not panel.evaluate("node => node.open"):
-            panel.locator("summary").click()
+        host.locator(".create-channel > summary").click()
+        host.locator("#channel-type").select_option("voice")
+        host.locator("#channel-name").fill("Reunião")
+        host.locator("#channel-create").click()
+        expect(host.locator("#channel-title")).to_contain_text("Reunião")
         for page, name in zip(pages[1:], names[1:]):
             expect(page.locator("#group-select option", has_text="Equipe de voz")).to_have_count(0)
             host.locator("#member-name").fill(name)
             host.locator("#member-form button").click()
             expect(page.locator("#group-select option", has_text="Equipe de voz")).to_have_count(1)
             page.locator("#group-select").select_option(label="Equipe de voz")
-            expect(page.locator("#members")).to_contain_text(names[0])
+            page.locator("#channels button", has_text="Reunião").click()
+            expect(page.locator("#group-members")).to_contain_text(names[0])
         for i, page in enumerate(pages):
-            action = "Iniciar chamada" if i == 0 else "Participar da chamada"
-            page.get_by_role("button", name=action, exact=True).click()
+            join_call(page)
             expect(page.locator("#channel-voice")).to_contain_text(names[i])
         for page in pages:
             check_audio(page, 2)
@@ -138,7 +198,7 @@ def main():
             expect(page.locator("#channel-voice")).not_to_contain_text(names[2])
             check_audio(page, 1)
         if options.desktop_jar:
-            check_windows(url, options.desktop_jar, host, pages)
+            check_windows(url, options.desktop_jar, host, pages, names[0])
         print("OK: three microphones, six inbound audio streams, mute, leave and continued two-way audio.")
 
 

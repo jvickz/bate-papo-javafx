@@ -35,18 +35,20 @@
     return groups.find(group => group.channels.some(item => item.id === channel));
   }
 
-  function nameOfChannel(id) {
+  function channelById(id) {
     for (const group of groups) {
       const item = group.channels.find(item => item.id === id);
-      if (item) return item.name;
+      if (item) return item;
     }
-    return "";
   }
+
+  function nameOfChannel(id) { return channelById(id)?.name || ""; }
 
   async function groupRequest(owner, path = "/groups", body) {
     const response = await fetch(path, {
       method: body ? "POST" : "GET", credentials: "omit", redirect: "error", cache: "no-store",
-      headers: {Authorization: "Bearer " + owner.token, ...(body ? {"Content-Type": "application/json"} : {})},
+      headers: {Authorization: "Bearer " + owner.token, "X-Wavecove-Channel-Types": "1",
+        ...(body ? {"Content-Type": "application/json"} : {})},
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000)
     });
     const data = await response.json();
@@ -71,7 +73,10 @@
     el("member-form").hidden = !owns || selected.personal;
     el("channel-form").closest("details").hidden = !owns;
     el("channel-context").textContent = selected ? selected.name + (selected.personal ? " · Grupo pessoal" : " · Grupo privado") : "";
-    el("channel-title").textContent = channel ? "#" + nameOfChannel(channel) : "Canais";
+    const voice = channelById(channel)?.type === "voice";
+    el("channel-title").textContent = channel ? (voice ? "Voz · " : "#") + nameOfChannel(channel) : "Canais";
+    el("channel-voice").classList.toggle("voice-room", voice);
+    el("text-feed").hidden = el("text-compose").hidden = voice;
     showChannels();
     refreshControls();
   }
@@ -189,12 +194,12 @@
     for (const form of [el("group-form"), el("member-form")]) {
       for (const control of form.elements) control.disabled = !usable;
     }
-    el("channel-create").disabled = !usable;
+    el("channel-type").disabled = el("channel-create").disabled = !usable;
     el("channel-name").disabled = !usable;
     for (const button of el("channels").querySelectorAll("button")) button.disabled = !usable;
     const length = Array.from(editor.value).length;
     el("message-count").textContent = length + " / 2000";
-    el("send-button").disabled = !usable || !editor.value.trim() || length > 2000;
+    el("send-button").disabled = !usable || el("text-compose").hidden || !editor.value.trim() || length > 2000;
     // Keep the submitted draft intact until the server echoes or rejects it.
     editor.readOnly = !usable;
   }
@@ -213,7 +218,6 @@
     if (sending) reason += " A entrega da última mensagem ficou sem confirmação.";
     clearResponse();
     setState("offline");
-    showMembers([]);
     window.WavecoveVoice?.reset();
     el("chat-notice").textContent = reason;
   }
@@ -332,8 +336,7 @@
       channel = event.channel;
       renderChannel();
       setState("online");
-      showMembers([]);
-      if (!el("channel-workspace").hidden && !el("chat-view").hidden) editor.focus();
+      openConversation();
       return;
     }
     if (state !== "online") return;
@@ -358,17 +361,13 @@
       channel = event.channel;
       el("chat-notice").textContent = "";
       el("member-status").textContent = el("member-name").value = "";
-      showMembers([]);
       renderChannel();
       if (compact.matches) el("channel-drawer").open = false;
-      if (!el("channel-workspace").hidden && !el("chat-view").hidden) editor.focus();
+      openConversation();
       return;
     }
     if (event.channel !== channel) return;
     switch (event.type) {
-      case "presence":
-        if (Array.isArray(event.users)) showMembers(event.users);
-        break;
       case "message":
         if (typeof event.name !== "string" || typeof event.text !== "string") return;
         if (sending && event.name === session.name && event.id === sending.id) {
@@ -444,9 +443,9 @@
 
   function showChannels() {
     const channels = el("channels");
-    channels.replaceChildren(...(currentGroup()?.channels || []).map(({id, name}) => {
+    channels.replaceChildren(...(currentGroup()?.channels || []).map(({id, name, type}) => {
       const item = document.createElement("li");
-      const button = node("button", id === channel ? "active" : "", "# " + name);
+      const button = node("button", id === channel ? "active" : "", (type === "voice" ? "Voz · " : "# ") + name);
       button.type = "button";
       button.dataset.channel = id;
       if (channel === id) button.setAttribute("aria-current", "true");
@@ -456,12 +455,13 @@
     }));
   }
 
-  function showMembers(names) {
-    el("members").replaceChildren(...names.map(name => node("li", "", name)));
-    el("member-count").textContent = String(names.length);
-    if (session && state === "online") window.WavecoveVoice?.configure({
-      send: transmit, username: session.name, channel, participants: names, mount: el("channel-voice")
+  function openConversation() {
+    window.WavecoveVoice.configure({
+      send: transmit, username: session.name, channel, mount: el("channel-voice")
     });
+    if (!el("channel-workspace").hidden && !el("chat-view").hidden) {
+      (el("text-compose").hidden ? el("channel-voice").querySelector("button") : editor)?.focus();
+    }
   }
 
   function renderChannel() {
@@ -556,7 +556,9 @@
     status.textContent = "";
     try {
       const path = creatingGroup ? "/groups" : "/groups/" + group.id + (addingMember ? "/members" : "/channels");
-      const data = await groupRequest(owner, path, addingMember ? {username: name.replace(/^@/, "")} : {name});
+      const body = addingMember ? {username: name.replace(/^@/, "")} : {name};
+      if (form === el("channel-form")) body.type = el("channel-type").value;
+      const data = await groupRequest(owner, path, body);
       if (owner !== session) return;
       // A preceding catalog request may finish after this write.
       ++groupVersion;
@@ -569,6 +571,7 @@
         if (updated && !updated.channels.some(item => item.id === data.id)) updated.channels.push(data);
       }
       input.value = "";
+      if (form === el("channel-form")) el("channel-type").value = "text";
       showGroups();
       if (addingMember) status.textContent = "@" + name.replace(/^@/, "") + " faz parte do grupo.";
       else {
@@ -599,12 +602,7 @@
   el("composer-form").addEventListener("submit", submitMessage);
   window.addEventListener("pagehide", () => { if (session || loginRequest) resetAccount(); });
   function fitDrawers() {
-    el("channel-drawer").open = el("member-drawer").open = !compact.matches;
-  }
-  for (const [drawer, other] of [["channel-drawer", "member-drawer"], ["member-drawer", "channel-drawer"]]) {
-    el(drawer).addEventListener("toggle", () => {
-      if (compact.matches && el(drawer).open) el(other).open = false;
-    });
+    el("channel-drawer").open = !compact.matches;
   }
   compact.addEventListener("change", fitDrawers);
   fitDrawers();

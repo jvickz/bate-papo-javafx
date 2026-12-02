@@ -1,7 +1,7 @@
-param([switch]$SkipTests, [switch]$Installer)
+param([switch]$SkipTests, [switch]$Installer, [switch]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Split-Path $PSScriptRoot -Parent)).Path
-$appVersion = '1.14.1'
+$appVersion = '1.15.0'
 $toolsDir = Join-Path $env:LOCALAPPDATA 'BatePapo\build-tools'
 & "$PSScriptRoot\bootstrap.ps1"
 $mavenArgs = @('-B', '-ntp', 'package')
@@ -37,6 +37,10 @@ if ($Installer) {
 Compress-Archive -LiteralPath "$outputDir\Wavecove" -DestinationPath "$destination\Wavecove-Windows-x64.zip"
 Copy-Item -LiteralPath "$outputDir\Wavecove" -Destination $destination -Recurse
 Get-ChildItem -LiteralPath $destination -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } | Set-Content -LiteralPath "$destination\SHA256SUMS.txt"
+if ($PackageOnly) {
+    Write-Output "Pacote Windows pronto: $destination"
+    return
+}
 $appFolder = Join-Path $root 'Wavecove'
 $launcher = Join-Path $appFolder 'Wavecove.exe'
 $portableJava = Join-Path $appFolder 'runtime\bin\javaw.exe'

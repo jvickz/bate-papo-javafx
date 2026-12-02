@@ -22,6 +22,31 @@ class RoomVoiceTest {
     private final List<CompletableFuture<List<VoiceConfig.IceServer>>> requests = new ArrayList<>();
     private final Room room = new Room(TOKEN, this::issueCredentials, now::get);
 
+    @Test void authenticatedInvitesHideAvailabilityUntilTheRecipientChoosesToAnswer() {
+        var accounts = new AccountSessions(now::get);
+        var privateRoom = new Room(null, () -> CompletableFuture.completedFuture(SERVERS), now::get, accounts);
+        var ana = new Peer(privateRoom, "ana");
+        ana.send(new Event("hello", "channels-v1", "Ana", "voice-v1", accounts.issue("Ana"), null, null, null));
+        String absent = id();
+        ana.call("callinvite", absent, "Bia", null);
+        assertEquals(absent, ana.last("callringing").id());
+        now.addAndGet(Duration.ofSeconds(30).toNanos());
+        privateRoom.tick();
+        var timeout = ana.last("callended");
+        assertEquals(absent, timeout.id());
+        var bia = new Peer(privateRoom, "bia");
+        bia.send(new Event("hello", "channels-v1", "Bia", "voice-v1", accounts.issue("Bia"), null, null, null));
+        var pending = invite(ana, bia, "Bia");
+        privateRoom.remove("bia");
+        assertEquals(absent, ana.last("callended").id());
+        now.addAndGet(Duration.ofSeconds(30).toNanos());
+        privateRoom.tick();
+        assertEquals(pending, ana.last("callended").id());
+        assertEquals(timeout.text(), ana.last("callended").text());
+        assertFalse(ana.received("system"));
+        assertFalse(ana.received("presence"));
+    }
+
     @Test void discardsAnUploadAfterChannelChangeAndExpiresPublishedAttachments() {
         var events = new ArrayList<Event>();
         room.open("uploader", new Room.Transport() {

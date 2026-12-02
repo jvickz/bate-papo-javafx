@@ -8,7 +8,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -78,10 +77,10 @@ class AccountIntegrationTest {
             assertEquals("Marina", first.next("welcome").name());
             second.login("Pedro", pedro, null);
             second.next("welcome");
-            assertEquals(List.of("Pedro"), second.next("presence").users());
             first.send(new Event("message", "ok", "Pedro", "Oi!", null, null, null, null));
             assertEquals("Marina", first.next("message").name());
             assertTrue(second.events.stream().noneMatch(e -> e.type().equals("message")));
+            assertTrue(second.events.stream().noneMatch(e -> e.type().equals("presence") || e.type().equals("system")));
         }
     }
 

@@ -3,30 +3,54 @@ package br.com.batepapo.client;
 import br.com.batepapo.protocol.Event;
 import br.com.batepapo.protocol.VoiceConfig;
 import javafx.application.Platform;
+import javafx.animation.AnimationTimer;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Each consenting pair in the channel has a separate WebRTC connection and microphone track. */
-final class ConferencePanel extends HBox {
+/** Each pair owns its WebRTC session; source selection belongs to the channel call. */
+final class ConferencePanel extends VBox {
+    private static final class Peer {
+        final String id, name;
+        final VoiceEngine engine;
+        final boolean screenCapable;
+        boolean connected, receiving;
+
+        Peer(Event event, VoiceEngine engine, boolean screenCapable) {
+            id = event.id();
+            name = event.name();
+            this.engine = engine;
+            this.screenCapable = screenCapable;
+        }
+    }
+
     private final Button action = new Button("Entrar na chamada");
     private final Button mute = new Button("Silenciar");
+    private final Button share = new Button("Compartilhar tela");
     private final Label status = new Label();
+    private final FlowPane viewers = new FlowPane(6, 6);
     private final Consumer<Event> send;
     private final Supplier<VoiceEngine> engines;
-    private final Map<String, VoiceEngine> peers = new HashMap<>();
+    private final Map<String, Peer> peers = new LinkedHashMap<>();
     private List<String> roster = List.of();
     private String channel, seat, notice;
     private VoiceConfig config;
-    private boolean available, muted;
+    private boolean available, muted, choosing, includeAudio, voiceChannel;
+    private ChoiceDialog<VoiceEngine.Screen> chooser;
+    private final VBox preview = new VBox(5);
+    private Peer watched;
+    private AnimationTimer playback;
+    private ScreenFrames frames;
+    private ScreenImage image;
+    private VoiceEngine.Screen screen;
+    private long choiceVersion;
 
     ConferencePanel(Consumer<Event> send, Supplier<VoiceEngine> engines) {
-        super(8);
+        super(6);
         this.send = send;
         this.engines = engines;
         setId("channelCall");
@@ -37,17 +61,22 @@ final class ConferencePanel extends HBox {
         mute.setId("channelCallMute");
         mute.setOnAction(e -> {
             muted = !muted;
-            try { peers.values().forEach(engine -> engine.setMuted(muted)); }
+            try { peers.values().forEach(peer -> peer.engine.setMuted(muted)); }
             catch (RuntimeException | LinkageError failure) { fail("Não foi possível controlar o microfone."); }
             render();
         });
+        share.setId("channelShareScreen");
+        share.setOnAction(e -> { if (screen != null) stopSharing(); else chooseScreen(); });
         status.setId("channelCallStatus");
         status.setWrapText(true);
-        getChildren().addAll(action, mute, status);
-        managedProperty().bind(visibleProperty());
-        mute.managedProperty().bind(mute.visibleProperty());
+        var actions = new FlowPane(6, 6, action, mute, share);
+        preview.setVisible(false);
+        getChildren().addAll(actions, status, viewers, preview);
+        for (var node : List.of(this, mute, share, viewers, preview)) node.managedProperty().bind(node.visibleProperty());
         render();
     }
+
+    void voiceChannel(boolean voiceChannel) { this.voiceChannel = voiceChannel; }
 
     void context(String channel, boolean available) {
         if (!Objects.equals(channel, this.channel) || !available && this.available) {
@@ -64,7 +93,7 @@ final class ConferencePanel extends HBox {
         if (!available || seat != null) return;
         seat = UUID.randomUUID().toString();
         notice = null;
-        try { send.accept(event("confjoin", seat, null)); }
+        try { send.accept(event("confjoin", seat, VoiceConfig.SCREEN_CAPABILITY)); }
         catch (IllegalStateException ex) { reset(); notice = ex.getMessage(); }
         render();
     }
@@ -72,6 +101,7 @@ final class ConferencePanel extends HBox {
     void receive(Event event) {
         if (!Objects.equals(channel, event.channel())) return;
         if ("confroster".equals(event.type())) {
+            if (seat == null) return;
             roster = event.users() == null ? List.of() : List.copyOf(event.users());
         } else if (seat != null) {
             try {
@@ -84,13 +114,10 @@ final class ConferencePanel extends HBox {
                             startPeer(event);
                     }
                     case "confsignal" -> {
-                        var engine = peers.get(event.id());
-                        if (engine != null) engine.signal(event.text());
+                        var peer = peers.get(event.id());
+                        if (peer != null) peer.engine.signal(event.text());
                     }
-                    case "confleft" -> {
-                        var engine = peers.remove(event.id());
-                        if (engine != null) engine.close();
-                    }
+                    case "confleft" -> removePeer(event.id());
                     case "conferror", "confended" -> {
                         if (seat.equals(event.id())) {
                             reset();
@@ -101,31 +128,163 @@ final class ConferencePanel extends HBox {
                     }
                     default -> { return; }
                 }
-            } catch (RuntimeException | LinkageError ex) { fail("Não foi possível iniciar o áudio da chamada."); }
+            } catch (RuntimeException | LinkageError ex) { fail("Não foi possível iniciar a mídia da chamada."); }
         }
         render();
     }
 
-    private void startPeer(Event peer) {
-        boolean caller = "offer".equals(peer.text());
-        if (!caller && !"answer".equals(peer.text())) return;
-        String id = peer.id();
-        var engine = engines.get();
-        peers.put(id, engine);
-        engine.start(new VoiceConfig(config.iceServers(), caller), signal -> Platform.runLater(() -> {
-            if (peers.get(id) != engine) return;
-            try { send.accept(event("confsignal", id, signal)); }
+    private void startPeer(Event event) {
+        if (!Set.of("offer", "answer", "offer-screen", "answer-screen").contains(Objects.toString(event.text(), ""))) return;
+        boolean caller = event.text().startsWith("offer");
+        var peer = new Peer(event, engines.get(), event.text().endsWith("-screen"));
+        peers.put(peer.id, peer);
+        peer.engine.enableScreenSharing(peer.screenCapable);
+        peer.engine.start(new VoiceConfig(config.iceServers(), caller), signal -> Platform.runLater(() -> {
+            if (peers.get(peer.id) != peer) return;
+            try { send.accept(event("confsignal", peer.id, signal)); }
             catch (IllegalStateException ex) { fail("A conexão da chamada foi interrompida."); }
-        }), state -> Platform.runLater(() -> {
-            if (peers.get(id) != engine) return;
-            if ("failed".equals(state) || "mediaunavailable".equals(state)) fail("Não foi possível conectar o áudio.");
-            else if ("disconnected".equals(state)) {
-                peers.remove(id);
-                engine.close();
-                render();
+        }), state -> Platform.runLater(() -> engineState(peer, state)));
+        if (muted) peer.engine.setMuted(true);
+    }
+
+    private void engineState(Peer peer, String state) {
+        if (peers.get(peer.id) != peer) return;
+        switch (state) {
+            case "connected" -> {
+                if (peer.connected) return;
+                peer.connected = true;
+                if (screen != null && peer.screenCapable) startSharing(peer);
             }
-        }));
-        if (muted) engine.setMuted(true);
+            case "failed", "mediaunavailable" -> fail("Não foi possível conectar o áudio.");
+            case "disconnected" -> removePeer(peer.id);
+            case "screenfailed" -> {
+                if (screen != null) {
+                    stopSharing();
+                    notice = "O compartilhamento foi interrompido. Escolha o monitor novamente.";
+                }
+            }
+            case "screenaudiofailed" -> {
+                if (screen != null && includeAudio) notice = "O áudio da tela está indisponível para " + peer.name + ".";
+            }
+            case "remotescreenstarted" -> peer.receiving = peer.screenCapable;
+            case "remotescreenstopped" -> {
+                peer.receiving = false;
+                if (peer == watched) closeViewer();
+            }
+            default -> { return; }
+        }
+        render();
+    }
+
+    private void removePeer(String id) {
+        var peer = peers.remove(id);
+        if (peer == null) return;
+        closePeer(peer);
+        if (peers.values().stream().noneMatch(p -> p.screenCapable && p.connected)) stopSharing();
+    }
+
+    private void closePeer(Peer peer) {
+        if (peer == watched) closeViewer();
+        peer.engine.close();
+    }
+
+    private void chooseScreen() {
+        if (choosing || screen != null || seat == null) return;
+        var source = peers.values().stream().filter(p -> p.screenCapable && p.connected).findFirst().orElse(null);
+        if (source == null) return;
+        choosing = true;
+        long attempt = ++choiceVersion;
+        notice = null;
+        render();
+        try {
+            source.engine.screens().whenComplete((screens, error) -> Platform.runLater(() -> {
+                if (attempt != choiceVersion) return;
+                if (error != null || screens == null || screens.isEmpty()) {
+                    choosing = false;
+                    notice = "Nenhum monitor disponível.";
+                    render();
+                    return;
+                }
+                chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar com quem estiver na chamada",
+                        screens, source.engine.supportsScreenAudio(), (selected, audio) -> {
+                            if (attempt != choiceVersion) return;
+                            chooser = null;
+                            choosing = false;
+                            if (selected != null && screens.contains(selected)) {
+                                screen = selected;
+                                includeAudio = audio;
+                                for (var peer : peers.values()) if (screen != null && peer.connected && peer.screenCapable) startSharing(peer);
+                            }
+                            render();
+                        });
+                chooser.show();
+            }));
+        } catch (RuntimeException | LinkageError error) {
+            choosing = false;
+            notice = "Não foi possível listar os monitores.";
+            render();
+        }
+    }
+
+    private void startSharing(Peer peer) {
+        try { peer.engine.startScreen(screen, includeAudio && peer.engine.supportsScreenAudio()); }
+        catch (RuntimeException | LinkageError ex) { engineState(peer, "screenfailed"); }
+    }
+
+    private void stopSharing() {
+        ++choiceVersion;
+        choosing = false;
+        if (chooser != null) { chooser.close(); chooser = null; }
+        if (screen != null) {
+            screen = null;
+            includeAudio = false;
+            for (var peer : peers.values()) if (peer.screenCapable && peer.connected) peer.engine.stopScreen();
+        }
+        render();
+    }
+
+    private void watch(Peer peer) {
+        if (!peer.receiving || peers.get(peer.id) != peer) return;
+        if (peer == watched) return;
+        closeViewer();
+        watched = peer;
+        frames = new ScreenFrames();
+        image = new ScreenImage("channelScreenImage", peer.name);
+        image.fitWidthProperty().bind(widthProperty().subtract(32));
+        image.fitHeightProperty().bind(getScene().heightProperty().multiply(voiceChannel ? .52 : .29));
+        var caption = new Label("Tela de " + peer.name);
+        var listen = new ToggleButton("Ouvir áudio da tela");
+        listen.setId("channelScreenListen");
+        listen.setOnAction(e -> peer.engine.listenToScreenAudio(listen.isSelected()));
+        var close = new Button("Fechar tela");
+        close.setId("closeChannelScreen");
+        close.setOnAction(e -> closeViewer());
+        preview.getChildren().setAll(new FlowPane(8, 4, caption, listen, close), image);
+        preview.setVisible(true);
+        peer.engine.onScreenFrame(frames::offer);
+        playback = new AnimationTimer() {
+            @Override public void handle(long now) {
+                try (var frame = frames.take()) { if (frame != null) image.display(frame); }
+            }
+        };
+        playback.start();
+    }
+
+    private void closeViewer() {
+        if (watched == null) return;
+        playback.stop();
+        watched.engine.onScreenFrame(null);
+        watched.engine.listenToScreenAudio(false);
+        frames.close();
+        image.fitWidthProperty().unbind();
+        image.fitHeightProperty().unbind();
+        image.clear();
+        preview.getChildren().clear();
+        preview.setVisible(false);
+        watched = null;
+        image = null;
+        frames = null;
+        playback = null;
     }
 
     private Event event(String type, String id, String signal) {
@@ -141,7 +300,7 @@ final class ConferencePanel extends HBox {
     void disconnect() {
         if (seat != null) {
             try { send.accept(event("confleave", seat, null)); }
-            catch (IllegalStateException ignored) { /* The socket also releases its seat on disconnect. */ }
+            catch (IllegalStateException ignored) { /* The socket releases its seat on disconnect. */ }
         }
         reset();
         render();
@@ -149,20 +308,33 @@ final class ConferencePanel extends HBox {
 
     private void reset() {
         seat = null;
+        roster = List.of();
         config = null;
         muted = false;
-        for (var peer : peers.values()) peer.close();
+        stopSharing();
+        peers.values().forEach(this::closePeer);
         peers.clear();
         notice = null;
     }
 
     private void render() {
         setVisible(available);
-        action.setDisable(!available || seat == null && roster.size() >= 6);
+        action.setDisable(!available);
         action.setText(seat == null ? "Entrar na chamada" : "Sair da chamada");
         mute.setVisible(config != null);
         mute.setText(muted ? "Reativar microfone" : "Silenciar");
+        share.setVisible(config != null && peers.values().stream().anyMatch(peer -> peer.screenCapable && peer.connected));
+        share.setDisable(choosing);
+        share.setText(screen == null ? "Compartilhar tela" : "Parar compartilhamento");
         status.setText(notice != null ? notice : seat != null && config == null ? "Entrando…"
                 : roster.isEmpty() ? "Chamada de voz do canal" : "Na chamada: " + String.join(", ", roster));
+        viewers.getChildren().clear();
+        peers.values().stream().filter(peer -> peer.receiving).forEach(peer -> {
+            var watch = new Button("Ver tela de " + peer.name);
+            watch.setId("watchScreen-" + peer.name);
+            watch.setOnAction(e -> watch(peer));
+            viewers.getChildren().add(watch);
+        });
+        viewers.setVisible(!viewers.getChildren().isEmpty());
     }
 }

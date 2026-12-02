@@ -201,7 +201,6 @@
     -fx-font-size: 13px;
     -fx-text-fill: #b4c6d0;
 }
-.pill.online { -fx-background-color: #12353f; -fx-text-fill: #baffeb; -fx-border-color: #519990; }
 .error { -fx-text-fill: #ffd3aa; -fx-font-family: "Segoe UI"; -fx-font-size: 12px; }
 
 .messages .virtual-flow, .messages .clipped-container, .messages .sheet { -fx-background-color: transparent; }
@@ -518,7 +517,6 @@
     -fx-text-fill: #d9c39c;
     -fx-padding: 4 0 4 4;
 }
-.header .pill.online { -fx-text-fill: #98d9c7; }
 .voice-panel:idle {
     -fx-background-color: transparent;
     -fx-border-width: 0;
@@ -530,14 +528,26 @@
 
 .group-navigation, .group-navigation > .viewport { -fx-background-color: #0b1926; }
 .group-navigation { -fx-padding: 0; -fx-border-width: 0; }
-#groups, #manageGroups {
+#groups, #manageGroups, #channelType, #showGroupMembers {
     -fx-background-color: #152b3a;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
     -fx-border-color: #345361;
 }
-#groups .list-cell, #manageGroups .label { -fx-text-fill: #d2e9eb; }
-#groups .list-view { -fx-background-color: #142733; }
-#groups .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
+#groups .list-cell, #channelType .list-cell, #showGroupMembers, #manageGroups .label { -fx-text-fill: #d2e9eb; }
+#groups .list-view, #channelType .list-view { -fx-background-color: #142733; }
+#groups .arrow, #channelType .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
 #manageGroups .context-menu .label { -fx-text-fill: #d2e9eb; }
 #manageGroups .context-menu { -fx-background-color: #142733; }
+
+#showGroupMembers:selected { -fx-background-color: #25434a; -fx-border-color: #77c3b2; }
+#channelType .list-cell { -fx-padding: 4 2 4 5; }
+.voice-channel {
+    -fx-padding: 18;
+    -fx-background-radius: 10;
+    -fx-background-color: rgba(14, 31, 45, 0.93);
+    -fx-border-color: #3c646a;
+    -fx-border-radius: 10;
+}
+.voice-channel .voice-panel { -fx-background-color: transparent; -fx-border-width: 0; }
+.voice-channel #channelCallAction { -fx-font-weight: bold; }

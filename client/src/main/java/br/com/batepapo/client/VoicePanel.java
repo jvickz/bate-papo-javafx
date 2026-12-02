@@ -9,14 +9,11 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
-import javafx.scene.paint.Color;
 import javafx.util.Duration;
 
 import java.util.Locale;
@@ -134,33 +131,12 @@ final class VoicePanel extends VBox {
     }
 
     private void chooseDisplay(VoiceController.ScreenChoice choice) {
-        var screens = choice.screens();
-        var dialog = new ChoiceDialog<>(screens.getFirst(), screens);
-        chooser = dialog;
-        dialog.initOwner(getScene().getWindow());
-        dialog.setTitle("Wavecove");
-        dialog.setHeaderText("Compartilhar tela com " + choice.peer());
-        dialog.setContentText("Monitor");
-        var pane = dialog.getDialogPane();
-        pane.setId("screenPicker");
-        pane.setAccessibleText("Selecione o monitor que ficará visível durante a chamada.");
-        pane.getStylesheets().addAll(getScene().getStylesheets());
-        pane.getStyleClass().add("screen-picker");
-        var includeAudio = new CheckBox("Incluir áudio do computador");
-        if (choice.supportsAudio()) {
-            includeAudio.setId("screenIncludeAudio");
-            includeAudio.setTextFill(Color.web("#e2f3f4"));
-            var explanation = new Label("Inclui os sons reproduzidos por outros aplicativos.");
-            explanation.setWrapText(true);
-            pane.setContent(new VBox(8, pane.getContent(), new VBox(3, includeAudio, explanation)));
-        }
-        ((Button) pane.lookupButton(ButtonType.OK)).setText("Compartilhar");
-        ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Cancelar");
-        dialog.setOnHidden(e -> {
-            if (chooser == dialog) chooser = null;
-            controller.confirmScreen(choice, dialog.getResult(), includeAudio.isSelected());
-        });
-        dialog.show();
+        chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar tela com " + choice.peer(),
+                choice.screens(), choice.supportsAudio(), (screen, audio) -> {
+                    chooser = null;
+                    controller.confirmScreen(choice, screen, audio);
+                });
+        chooser.show();
     }
 
     private void showViewer() {

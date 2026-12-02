@@ -58,7 +58,8 @@ class OnlineSmokeTest {
                         var group = groups.createGroup("Teste de rede " + UUID.randomUUID().toString().substring(0, 8))
                                 .get(30, TimeUnit.SECONDS);
                         channel = group.channels().getFirst().id();
-                        groups.addMember(group.id(), userB.username()).get(30, TimeUnit.SECONDS);
+                        var updated = groups.addMember(group.id(), userB.username()).get(30, TimeUnit.SECONDS);
+                        assertTrue(updated.members().containsAll(List.of(userA.username(), userB.username())));
                     }
                     a.connect(url, userA.username(), userA.token());
                     b.connect(url, userB.username(), userB.token());
@@ -66,17 +67,11 @@ class OnlineSmokeTest {
                     eventsB.await("channels", e -> e.users().contains(channel));
                     a.joinChannel(channel);
                     eventsA.await("joined", e -> channel.equals(e.channel()));
-                    var firstPresence = eventsA.await("presence", e -> channel.equals(e.channel()));
-                    assertEquals(List.of(userA.username()), firstPresence.users(),
-                            "Reserve #teste-rede para os dois participantes de teste.");
                     String isolated = a.send("Verificação de isolamento entre canais");
                     assertMessage(eventsA, isolated, userA.username(), "Verificação de isolamento entre canais");
                     b.joinChannel(channel);
                     eventsB.await("joined", e -> channel.equals(e.channel()));
                     assertFalse(eventsB.events.stream().anyMatch(e -> isolated.equals(e.id())));
-                    var participants = eventsB.await("presence", e -> channel.equals(e.channel())
-                            && e.users().containsAll(List.of(userA.username(), userB.username())));
-                    assertEquals(2, participants.users().size(), "Reserve #teste-rede para os dois participantes de teste.");
 
                     String first = a.send("Verificação de entrega A → B");
                     Event firstDelivery = assertMessage(eventsB, first, userA.username(), "Verificação de entrega A → B");
@@ -99,6 +94,8 @@ class OnlineSmokeTest {
                     var unavailable = assertThrows(java.util.concurrent.ExecutionException.class,
                             () -> b.attachmentTransfer(channel).download(media.id(), Attachment.PNG).get(65, TimeUnit.SECONDS));
                     assertTrue(unavailable.getCause().getMessage().contains("Anexo indisponível"));
+                    assertFalse(eventsA.events.stream().anyMatch(e -> "presence".equals(e.type())));
+                    assertFalse(eventsB.events.stream().anyMatch(e -> "presence".equals(e.type())));
                 } finally {
                     accounts.logout(url, userB.token());
                 }

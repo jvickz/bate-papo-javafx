@@ -6,6 +6,26 @@
   let roster = [];
   let notice = "";
   const links = new Map();
+  const screenProtocol = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+  const maxSignal = 10 * 1024, maxExpanded = 64 * 1024;
+
+  async function unpackSignal(text) {
+    if (text.length > maxSignal) throw Error("Sinal de mídia muito grande");
+    const value = JSON.parse(text);
+    if (typeof value.screenSdp !== "string") return value;
+    const bytes = Uint8Array.from(atob(value.screenSdp), ch => ch.charCodeAt(0));
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.length;
+      if (total > maxExpanded) { await reader.cancel(); throw Error("Descrição excessiva"); }
+      chunks.push(part.value);
+    }
+    return JSON.parse(await new Blob(chunks).text());
+  }
 
   function button(text, action) {
     const node = document.createElement("button");
@@ -27,10 +47,10 @@
     panel.append(title);
     const info = document.createElement("p");
     info.role = "status";
-    info.textContent = notice || (roster.length ? roster.join(", ") : "Ninguém em chamada");
-    panel.append(info);
+    info.textContent = notice || (call && roster.length ? "Na chamada: " + roster.join(", ") : "");
+    if (info.textContent) panel.append(info);
     if (!call) {
-      panel.append(button(roster.length ? "Participar da chamada" : "Iniciar chamada", join));
+      panel.append(button("Entrar na chamada", join));
     } else {
       if (call.stream) panel.append(button(call.muted ? "Ativar microfone" : "Silenciar", () => {
         call.muted = !call.muted;
@@ -38,6 +58,12 @@
         draw();
       }));
       panel.append(button("Sair da chamada", () => leave(true)));
+      if (call.ice && screenProtocol && navigator.mediaDevices?.getDisplayMedia) {
+        const control = button(call.screen ? "Parar compartilhamento" : "Compartilhar tela",
+          () => call?.screen ? stopScreen(call) : share());
+        control.disabled = call.picking;
+        panel.append(control);
+      }
       if ([...links.values()].some(link => link.blocked)) panel.append(button("Ouvir chamada", async () => {
         for (const link of links.values()) {
           try { await link.audio.play(); link.blocked = false; } catch { link.blocked = true; }
@@ -45,7 +71,38 @@
         draw();
       }));
     }
-    mount.replaceChildren(panel);
+    const previous = mount.querySelector(".conference-controls");
+    if (previous) previous.replaceWith(panel);
+    else mount.prepend(panel);
+    let gallery = mount.querySelector(".conference-screens");
+    if (!gallery) {
+      gallery = document.createElement("div");
+      gallery.className = "conference-screens";
+      mount.append(gallery);
+    }
+    const screens = new Map();
+    if (call?.screen) screens.set(view.username, call.screen);
+    for (const link of links.values()) {
+      if (link.sharing && link.media.getVideoTracks().length) screens.set(link.name, link.media);
+    }
+    for (const item of [...gallery.children]) {
+      const video = item.querySelector("video");
+      if (screens.get(item.dataset.owner) === video.srcObject) screens.delete(item.dataset.owner);
+      else { video.srcObject = null; item.remove(); }
+    }
+    for (const [name, stream] of screens) {
+      const item = document.createElement("figure");
+      item.dataset.owner = name;
+      const label = document.createElement("figcaption");
+      label.textContent = name === view.username ? "Sua tela" : "Tela de @" + name;
+      const video = document.createElement("video");
+      video.autoplay = video.muted = video.playsInline = video.controls = true;
+      video.setAttribute("aria-label", label.textContent);
+      video.srcObject = stream;
+      item.append(label, video);
+      gallery.append(item);
+    }
+    gallery.hidden = !gallery.childElementCount;
   }
 
   function closeLink(id) {
@@ -55,14 +112,17 @@
     link.pc.close();
     link.audio.pause();
     link.audio.srcObject = null;
+    link.media.getTracks().forEach(track => track.stop());
   }
 
   function leave(notify, message = "") {
     const old = call;
     call = null;
+    roster = [];
     if (old) {
       clearTimeout(old.timer);
       old.stream?.getTracks().forEach(track => track.stop());
+      old.screen?.getTracks().forEach(track => track.stop());
       for (const id of [...links.keys()]) closeLink(id);
       if (notify && old.sent) old.send({type: "confleave", id: old.id, channel: old.channel});
     }
@@ -86,7 +146,7 @@
         if (current === call) leave(true, "O servidor demorou para responder.");
       }, 20000);
       draw();
-      current.send({type: "confjoin", id: current.id, channel: current.channel});
+      current.send({type: "confjoin", id: current.id, channel: current.channel, text: screenProtocol ? "screen-v1" : undefined});
     } catch {
       if (current === call) leave(false, "Verifique o microfone e a permissão do navegador.");
     }
@@ -95,6 +155,62 @@
   function signal(link, payload) {
     if (links.get(link.id) === link && call)
       call.send({type: "confsignal", id: link.id, channel: call.channel, text: JSON.stringify(payload)});
+  }
+
+  async function sendDescription(link) {
+    const description = link.pc.localDescription.toJSON();
+    const json = JSON.stringify(description);
+    if (!link.screen || json.length < 4096) { signal(link, description); return; }
+    const blob = new Blob([json]);
+    if (blob.size > maxExpanded) throw Error("Descrição excessiva");
+    const compressed = await new Response(blob.stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer();
+    const packed = {screenSdp: btoa(String.fromCharCode(...new Uint8Array(compressed)))};
+    if (JSON.stringify(packed).length > maxSignal) throw Error("Descrição excessiva");
+    signal(link, packed);
+  }
+
+  async function updateScreen(link) {
+    if (!link.screen || !link.started || !call) return;
+    const stream = call.screen;
+    const track = stream?.getVideoTracks()[0] || null;
+    if (link.videoSender) await link.videoSender.replaceTrack(track);
+    else if (track) link.videoSender = link.pc.addTrack(track, stream);
+    if (link.announced !== !!track) {
+      link.announced = !!track;
+      signal(link, {screen: track ? "started" : "stopped"});
+    }
+  }
+
+  function stopScreen(current) {
+    if (!current?.screen) return;
+    current.screen.getTracks().forEach(track => track.stop());
+    current.screen = null;
+    for (const link of links.values()) enqueue(link, () => updateScreen(link));
+    draw();
+  }
+
+  async function share() {
+    const current = call;
+    if (!current?.ice || current.picking || current.screen) return;
+    current.picking = true;
+    draw();
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
+      const track = stream.getVideoTracks()[0];
+      if (call !== current || !track || track.readyState === "ended") {
+        stream.getTracks().forEach(item => item.stop());
+        return;
+      }
+      current.screen = stream;
+      notice = "";
+      track.addEventListener("ended", () => { if (call === current && current.screen === stream) stopScreen(current); }, {once: true});
+      for (const link of links.values()) enqueue(link, () => updateScreen(link));
+    } catch (error) {
+      if (current === call && error.name !== "NotAllowedError") notice = "Não foi possível compartilhar essa tela.";
+    } finally {
+      current.picking = false;
+      if (current === call) draw();
+    }
   }
 
   function enqueue(link, work) {
@@ -114,12 +230,23 @@
     const pc = new RTCPeerConnection({iceServers: call.ice});
     const audio = new Audio();
     audio.autoplay = true;
-    const link = {pc, audio, id: event.id, name: event.name, polite: event.text === "answer", pending: [], operations: Promise.resolve()};
+    if (!["offer", "answer", "offer-screen", "answer-screen"].includes(event.text)) { pc.close(); return; }
+    const link = {pc, audio, id: event.id, name: event.name, polite: event.text.startsWith("answer"),
+      screen: event.text.endsWith("-screen"), started: event.text.startsWith("offer"), announced: false,
+      media: new MediaStream(), pending: [], operations: Promise.resolve()};
     links.set(event.id, link);
     pc.onicecandidate = ({candidate}) => {
       if (candidate) signal(link, candidate.toJSON());
     };
-    pc.ontrack = ({track}) => {
+    pc.ontrack = ({track, streams}) => {
+      if (link.screen && (track.kind === "video" || streams.some(stream => stream.id === "wavecove-screen"))) {
+        for (const old of link.media.getTracks().filter(item => item.kind === track.kind)) link.media.removeTrack(old);
+        link.media.addTrack(track);
+        track.onended = () => { link.media.removeTrack(track); draw(); };
+        draw();
+        return;
+      }
+      if (track.kind !== "audio") return;
       audio.srcObject = new MediaStream([track]);
       audio.play().catch(() => { if (links.has(link.id)) { link.blocked = true; draw(); } });
     };
@@ -130,15 +257,22 @@
         draw();
       }
     };
-    for (const track of call.stream.getAudioTracks()) pc.addTrack(track, call.stream);
-    if (event.text === "offer") enqueue(link, async () => {
+    pc.onnegotiationneeded = () => enqueue(link, async () => {
+      if (!link.started || pc.signalingState !== "stable") return;
       await pc.setLocalDescription(await pc.createOffer());
-      signal(link, pc.localDescription.toJSON());
+      await sendDescription(link);
     });
+    for (const track of call.stream.getAudioTracks()) pc.addTrack(track, call.stream);
+    if (call.screen) enqueue(link, () => updateScreen(link));
   }
 
   async function applySignal(link, data) {
     const pc = link.pc;
+    if (link.screen && ["started", "stopped"].includes(data.screen)) {
+      link.sharing = data.screen === "started";
+      draw();
+      return;
+    }
     if ("candidate" in data) {
       if (!data.candidate || link.ignoreOffer) return;
       if (pc.remoteDescription) await pc.addIceCandidate(data);
@@ -146,14 +280,18 @@
       return;
     }
     if (!["offer", "answer"].includes(data.type) || typeof data.sdp !== "string" ||
-        /^m=(?!audio )/m.test(data.sdp)) throw Error("Oferta de voz inválida");
+        (link.screen ? /^m=(?!(?:audio|video) )/m : /^m=(?!audio )/m).test(data.sdp)) throw Error("Oferta de mídia inválida");
     link.ignoreOffer = data.type === "offer" && pc.signalingState !== "stable" && !link.polite;
     if (link.ignoreOffer) return;
     await pc.setRemoteDescription(data);
     for (const candidate of link.pending.splice(0)) await pc.addIceCandidate(candidate);
     if (data.type === "offer") {
       await pc.setLocalDescription(await pc.createAnswer());
-      signal(link, pc.localDescription.toJSON());
+      await sendDescription(link);
+      if (!link.started) {
+        link.started = true;
+        await updateScreen(link);
+      }
     }
   }
 
@@ -166,7 +304,7 @@
     },
     receive(event) {
       if (!view || view.channel !== event.channel) return;
-      if (event.type === "confroster") { roster = event.users || []; draw(); return; }
+      if (event.type === "confroster" && call) { roster = event.users || []; draw(); return; }
       if (!call) return;
       if (event.type === "confready" && event.id === call.id) {
         clearTimeout(call.timer);
@@ -175,10 +313,10 @@
         draw();
       } else if (event.type === "confpeer") {
         try { addPeer(event); } catch { leave(true, "O navegador não conseguiu iniciar o áudio."); }
-      } else if (event.type === "confleft") closeLink(event.id);
+      } else if (event.type === "confleft") { closeLink(event.id); draw(); }
       else if (event.type === "confsignal" && links.has(event.id)) {
         const link = links.get(event.id);
-        enqueue(link, () => applySignal(link, JSON.parse(event.text)));
+        enqueue(link, async () => applySignal(link, link.screen ? await unpackSignal(event.text) : JSON.parse(event.text)));
       } else if (["conferror", "confended"].includes(event.type) && event.id === call.id)
         leave(false, event.text);
     },

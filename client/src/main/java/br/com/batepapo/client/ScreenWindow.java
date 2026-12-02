@@ -8,9 +8,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
-import javafx.scene.image.ImageView;
-import javafx.scene.image.PixelFormat;
-import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -25,15 +22,16 @@ import java.util.function.Consumer;
 /** Displays the remote monitor without interrupting the call or blocking the chat window. */
 final class ScreenWindow {
     private final Stage stage = new Stage();
-    private final ImageView image = new ImageView();
+    private final ScreenImage image;
     private final Label waiting = new Label("Aguardando imagem…");
     private final Label size = new Label();
     private final ToggleButton original = new ToggleButton("Tamanho original");
-    private final StackPane picture = new StackPane(image, waiting);
+    private final StackPane picture = new StackPane();
     private final ScrollPane scroll = new ScrollPane(picture);
-    private WritableImage surface;
 
     ScreenWindow(Window owner, String peer, ScreenFrames frames, Consumer<Boolean> listenToAudio, Runnable onClose) {
+        image = new ScreenImage("screenImage", peer);
+        picture.getChildren().setAll(image, waiting);
         stage.initOwner(owner);
         stage.setTitle("Wavecove · Tela de " + peer);
         if (owner instanceof Stage parent) stage.getIcons().addAll(parent.getIcons());
@@ -61,9 +59,6 @@ final class ScreenWindow {
         scroll.setFitToHeight(true);
         scroll.setPannable(true);
         scroll.viewportBoundsProperty().addListener((o, old, viewport) -> layoutImage());
-        image.setPreserveRatio(true);
-        image.setId("screenImage");
-        image.setAccessibleText("Tela compartilhada por " + peer);
         var root = new BorderPane(scroll);
         root.setTop(toolbar);
         root.getStyleClass().add("screen-viewer");
@@ -84,8 +79,7 @@ final class ScreenWindow {
         stage.setOnShown(e -> pulse.start());
         stage.setOnHidden(e -> {
             pulse.stop();
-            image.setImage(null);
-            surface = null;
+            image.clear();
             onClose.run();
         });
     }
@@ -95,19 +89,17 @@ final class ScreenWindow {
     void close() { stage.close(); }
 
     private void showFrame(VoiceEngine.Frame frame) {
-        int width = frame.width(), height = frame.height();
-        if (surface == null || surface.getWidth() != width || surface.getHeight() != height) {
-            surface = new WritableImage(width, height);
-            image.setImage(surface);
+        var prior = image.getImage();
+        image.display(frame);
+        if (prior != image.getImage()) {
             waiting.setVisible(false);
-            size.setText(width + " × " + height);
+            size.setText(frame.width() + " × " + frame.height());
             layoutImage();
         }
-        surface.getPixelWriter().setPixels(0, 0, width, height, PixelFormat.getByteBgraPreInstance(),
-                frame.bgra(), 0, width * 4);
     }
 
     private void layoutImage() {
+        var surface = image.getImage();
         if (surface == null) return;
         boolean actual = original.isSelected();
         picture.setMinSize(actual ? surface.getWidth() : 0, actual ? surface.getHeight() : 0);
