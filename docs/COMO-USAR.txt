@@ -1,4 +1,4 @@
-WAVECOVE 1.13 — WINDOWS x64
+WAVECOVE 1.14 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -16,15 +16,9 @@ WAVECOVE 1.13 — WINDOWS x64
    O padrão é https://bate-papo-java.onrender.com. Em Configurações do
    servidor, você pode conferir o endereço e usar Verificar servidor.
 
-4. Escolham o mesmo canal na lateral e procurem os dois nomes na lista.
-   Para criar um canal, preencha novo-canal e clique em +. Use 2 a 24 letras,
-   números ou hífens. As pessoas conectadas podem entrar nos canais.
-   Outra janela permite testar duas contas no mesmo computador.
+4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Selecione o grupo e o canal na lateral. O responsável pelo grupo pode criar mais canais.
 
-5. Convidar pessoa copia o servidor e o canal atual. Envie à outra pessoa
-   esse texto e o ZIP completo. Na tela de entrada, ela copia o texto, clica
-   em Colar convite e confere o servidor e o canal antes de entrar ou criar
-   a própria conta. Quem já entrou no servidor pode escolher o canal na lateral.
+5. No canal, você pode enviar mensagens e participar da chamada coletiva com até seis pessoas. Para abrir um privado, selecione a pessoa e abra a conversa na mesma janela.
 
 FOTO DE PERFIL
 
@@ -66,14 +60,14 @@ Clique no clipe da conversa privada para enviar uma imagem JPG ou PNG de até
 5 MB e 8 megapixels. Marque Visualização única antes de enviar para permitir
 uma só abertura pelo destinatário.
 
-CONVERSAS NOS CANAIS PÚBLICOS
+CONVERSAS NOS CANAIS DE GRUPO
 
 Use ⋯ → Responder para citar uma mensagem. Digite sua resposta e envie.
 Cancelar a citação preserva o que você escreveu. O limite de 2000 caracteres
 inclui a citação. Ela é enviada como parte da sua mensagem.
 
 Selecione alguém na lista de participantes e clique em Mencionar para inserir
-@usuario no rascunho. A mensagem é pública para as pessoas no canal.
+@usuario no rascunho. Os participantes daquele canal recebem a mensagem.
 
 Use Buscar ou Ctrl+F para procurar texto, @usuário ou nome de arquivo entre
 as mensagens que você recebeu no canal. Anterior e Próxima percorrem os

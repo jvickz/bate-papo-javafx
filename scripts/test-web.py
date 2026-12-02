@@ -202,10 +202,12 @@ def check_access_flow(page, url, screenshots, *, mobile):
     finally:
         page.remove_listener("request", track)
         page.emulate_media(reduced_motion="no-preference")
-    # The anonymous dialog uses the waterfall by design. Check the unchanged login canvas behind it.
+    # Anonymous chat replaces the login screen and releases its animation.
     expect_harbor_moving(page)
     page.locator("#open-secret-room").click()
     expect(page.locator("#secret-room")).to_be_visible()
+    expect(page.locator("#auth-view")).to_be_hidden()
+    expect(page.locator("dialog[open]")).to_have_count(0)
     expect_harbor_still(page)
     page.locator("#room-close").click()
     expect(page.locator("#secret-room")).to_have_count(0)
@@ -253,6 +255,26 @@ def exercise(browser, url, screenshots):
         account(a, "Marina", password, register=True)
         account(b, "Caio", password, register=True)
         for page in (a, b):
+            expect(page.locator("#member-count")).to_have_text("1")
+            expect(page.locator("#group-select option")).to_have_count(1)
+            expect(page.locator("#channel-title")).to_have_text("#geral")
+        personal_note = "Anotação da Marina no espaço pessoal."
+        send_channel(a, personal_note)
+        expect(b.locator("#messages").get_by_text(personal_note, exact=True)).to_have_count(0)
+        a.locator(".group-create > summary").click()
+        a.locator("#group-name").fill("Turma da trilha")
+        a.locator("#group-form button").click()
+        expect(a.locator("#channel-context")).to_contain_text("Turma da trilha")
+        expect(a.locator("#messages").get_by_text(personal_note, exact=True)).to_have_count(0)
+        expect(b.locator("#group-select option")).to_have_count(1)
+        visible_drawer(a, "#group-members-panel")
+        a.locator("#member-name").fill("@Caio")
+        a.locator("#member-form button").click()
+        expect(a.locator("#group-members")).to_contain_text("@Caio")
+        expect(b.locator("#group-select option")).to_have_count(2)
+        b.locator("#group-select").select_option(label="Turma da trilha")
+        expect(b.locator("#channel-context")).to_contain_text("Turma da trilha")
+        for page in (a, b):
             expect(page.locator("#member-count")).to_have_text("2")
             expect(page.locator("#members li")).to_have_text(["Caio", "Marina"])
         hello = "Alguém já passou pela trilha da cachoeira?"
@@ -275,7 +297,7 @@ def exercise(browser, url, screenshots):
         expect(b.locator("#messages").get_by_text(restricted, exact=True)).to_have_count(0)
         expect(a.locator("#messages").get_by_text(general_only, exact=True)).to_have_count(0)
         visible_drawer(b, "#channel-drawer")
-        b.locator('#channels button[data-channel="trilhas"]').click()
+        b.locator("#channels").get_by_role("button", name="# trilhas", exact=True).click()
         expect(b.locator("#channel-title")).to_have_text("#trilhas")
         expect(a.locator("#member-count")).to_have_text("2")
         plan = "Conheço um mirante perto da queda. Vamos no sábado?"
@@ -284,6 +306,13 @@ def exercise(browser, url, screenshots):
         saturday = "Combinado! Levo o mapa e encontro vocês no início da trilha."
         send_channel(a, saturday)
         expect(b.locator("#messages").get_by_text(saturday, exact=True)).to_be_visible()
+        a.locator("#chat-secret-room").click()
+        expect(a.locator("#chat-view")).to_be_hidden()
+        expect(a.locator("#secret-room")).to_be_visible()
+        expect(a.locator("dialog[open]")).to_have_count(0)
+        a.locator("#room-close").click()
+        expect(a.locator("#channel-title")).to_have_text("#trilhas")
+        expect(a.locator("#messages").get_by_text(saturday, exact=True)).to_be_visible()
         if a.locator("details.create-channel").evaluate("(node) => node.open"):
             a.locator("details.create-channel > summary").click()
         no_horizontal_overflow(b)
@@ -298,6 +327,8 @@ def exercise(browser, url, screenshots):
         expect(b.locator("#auth-view")).to_be_visible()
         expect(a.locator("#member-count")).to_have_text("1")
         a.locator("#add-friend").click()
+        expect(a.locator("#channel-workspace")).to_be_hidden()
+        expect(a.locator("dialog[open]")).to_have_count(0)
         expect(a.locator(".dm-account-id")).to_have_text("Seu ID: @Marina")
         a.locator("#dm-peer").fill("@caio")
         a.locator(".dm-open-form button").click()
@@ -329,6 +360,8 @@ def exercise(browser, url, screenshots):
             a.get_by_role("button", name="Enviar imagem", exact=True).click()
             expect(a.locator(".dm-selected-image")).to_be_hidden()
         account(b, "Caio", password)
+        expect(b.locator("#channel-context")).to_contain_text("Grupo pessoal")
+        expect(b.locator("#group-select option")).to_have_text(["Meu espaço", "Turma da trilha"])
         b.locator("#open-dms").click()
         b.locator('.dm-threads button[data-peer="Marina"]').click()
         expect(b.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
@@ -352,6 +385,8 @@ def exercise(browser, url, screenshots):
         expect(a.locator(".dm-history").get_by_text(answer, exact=True)).to_be_visible(timeout=25000)
         for page in (a, b):
             page.locator(".dm-close").click()
+            expect(page.locator("#channel-workspace")).to_be_visible()
+            expect(page.locator("#channel-title")).to_have_text("#trilhas" if page == a else "#geral")
             expect(page.locator("#messages").get_by_text(private, exact=True)).to_have_count(0)
             page.locator("#logout-button").click()
             expect(page.locator("#auth-view")).to_be_visible()
@@ -381,7 +416,7 @@ def main():
                 print("OK: salas sem conta criadas no navegador e no Windows, mensagens nos dois sentidos e encerramento.")
         finally:
             browser.close()
-    print("OK: cadastro, login, presença, canais isolados, amigos por ID, DMs offline, imagens comuns e de visualização única, logout e layout móvel.")
+    print("OK: cadastro, login, espaço pessoal, grupos privados, membros por ID, canais isolados, navegação entre conversas, DMs offline, imagens, logout e layout móvel.")
 
 
 if __name__ == "__main__":

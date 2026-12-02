@@ -150,6 +150,18 @@ public final class ChatConnection implements AutoCloseable {
             write(clean, g, a);
         });
     }
+    void conference(Event event) {
+        boolean leaving = "confleave".equals(event.type());
+        if (!Set.of("confjoin", "confleave", "confsignal").contains(event.type())
+                || !channel.equals(event.channel()) || closed || !connected || switching && !leaving)
+            throw new IllegalStateException("Entre no canal para usar a chamada.");
+        long g = generation.get(), a = attempt;
+        execute(() -> {
+            if (active(g, a) && connected && channel.equals(event.channel()) && (!switching || leaving))
+                write(event, g, a);
+        });
+    }
+
     private synchronized void changeChannel(String type, String name) {
         String destination = Protocol.validateChannel(name);
         if (!connected || closed || switching) throw new IllegalStateException("Aguarde a confirmação da conexão ou do canal.");
@@ -189,7 +201,10 @@ public final class ChatConnection implements AutoCloseable {
                 channel = Protocol.validateChannel(event.channel()); clearChange();
                 events.accept(event); states.accept("connected");
             }
-            case "channels" -> { if (connected) events.accept(event); }
+            case "channels", "groupschanged" -> { if (connected) events.accept(event); }
+            case "confpeer", "confready", "confsignal", "confleft", "confended", "conferror", "confroster" -> {
+                if (connected && channel.equals(event.channel())) events.accept(event);
+            }
             case "retained" -> {
                 if (connected && channel.equals(event.channel()) && event.users() != null
                         && event.users().size() <= Protocol.CHANNEL_HISTORY_LIMIT

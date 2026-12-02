@@ -13,17 +13,17 @@
     return element;
   }
 
-  function open({ username, token, onExpired }) {
+  function open({ username, token, onExpired, onBack }) {
     if (dispose) dispose();
     const lifetime = new AbortController();
-    const dialog = document.createElement("dialog");
+    const dialog = document.createElement("main");
     dialog.className = "dm-dialog";
     dialog.setAttribute("aria-labelledby", "dm-title");
     // Only static markup is used here. Account names and messages are inserted as text.
     dialog.innerHTML = `
       <header class="dm-header"><div><h2 id="dm-title">Mensagens privadas</h2>
         <p class="dm-account-id"></p></div>
-        <button class="dm-close" type="button" aria-label="Fechar mensagens privadas">Fechar</button></header>
+        <button class="dm-close" type="button">Voltar ao canal</button></header>
       <div class="dm-layout">
         <aside class="dm-sidebar" aria-label="Caixa de entrada">
           <form class="dm-open-form"><label for="dm-peer">Adicionar amigo</label>
@@ -537,15 +537,17 @@
       token = "";
       drafts.clear();
       if (viewer?.open) viewer.close();
-      if (dialog.open) dialog.close();
       dialog.remove();
+      document.getElementById("channel-workspace").hidden = false;
+      document.getElementById("open-dms").hidden = document.getElementById("add-friend").hidden = false;
       dispose = null;
+      onBack?.();
     }
     dispose = close;
     find(".dm-close").addEventListener("click", close);
-    dialog.addEventListener("close", close);
-    document.body.append(dialog);
-    dialog.showModal();
+    document.getElementById("channel-workspace").hidden = true;
+    document.getElementById("open-dms").hidden = document.getElementById("add-friend").hidden = true;
+    document.getElementById("chat-view").append(dialog);
     stopScenery = window.WavecoveConversationScene?.mount(find(".conversation-scene"), dialog, "cave");
     recipient.focus();
     void refreshCatalog();

@@ -10,7 +10,6 @@
   const drafts = new Map();
   const timeFormat = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit"});
   const namePattern = /^[A-Za-z0-9_]{3,24}$/;
-  const channelPattern = /^[a-z0-9][a-z0-9-]{1,23}$/;
   const compact = window.matchMedia("(max-width: 760px)");
   const secure = location.protocol === "https:" || (location.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname));
@@ -21,12 +20,61 @@
   let socket = null;
   let resume = null;
   let state = "offline";
-  let channel = "geral";
-  let catalog = [];
+  let channel = "";
+  let groups = [];
+  let groupVersion = 0;
+  let groupBusy = false;
+  let opening = false;
+  let initialCatalog = false;
   let change = null;
   let sending = null;
   let responseTimer;
   let watchdog;
+
+  function currentGroup() {
+    return groups.find(group => group.channels.some(item => item.id === channel));
+  }
+
+  function nameOfChannel(id) {
+    for (const group of groups) {
+      const item = group.channels.find(item => item.id === id);
+      if (item) return item.name;
+    }
+    return "";
+  }
+
+  async function groupRequest(owner, path = "/groups", body) {
+    const response = await fetch(path, {
+      method: body ? "POST" : "GET", credentials: "omit", redirect: "error", cache: "no-store",
+      headers: {Authorization: "Bearer " + owner.token, ...(body ? {"Content-Type": "application/json"} : {})},
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000)
+    });
+    const data = await response.json();
+    if (response.status === 401 && session === owner) resetAccount("Sua sessão expirou. Entre novamente.");
+    if (!response.ok) throw new Error(data.error || "Não foi possível acessar o grupo.");
+    return data;
+  }
+
+  async function loadGroups(owner) {
+    const version = ++groupVersion;
+    const list = await groupRequest(owner);
+    if (session !== owner || version !== groupVersion) return;
+    groups = list;
+    showGroups();
+  }
+
+  function showGroups() {
+    const selected = currentGroup();
+    el("group-select").replaceChildren(...groups.map(group => new Option(group.name, group.id, false, group === selected)));
+    el("group-members").replaceChildren(...(selected?.members || []).map(name => node("li", "", "@" + name)));
+    const owns = selected && selected.owner.toLowerCase() === session?.name.toLowerCase();
+    el("member-form").hidden = !owns || selected.personal;
+    el("channel-form").closest("details").hidden = !owns;
+    el("channel-context").textContent = selected ? selected.name + (selected.personal ? " · Grupo pessoal" : " · Grupo privado") : "";
+    el("channel-title").textContent = channel ? "#" + nameOfChannel(channel) : "Canais";
+    showChannels();
+    refreshControls();
+  }
 
   function setMode(create) {
     registering = create;
@@ -54,7 +102,7 @@
   }
 
   function busyAuth(busy) {
-    for (const id of ["auth-submit", "login-tab", "register-tab", "auth-username", "auth-password"]) {
+    for (const id of ["auth-submit", "login-tab", "register-tab", "auth-username", "auth-password", "open-secret-room"]) {
       el(id).disabled = busy;
     }
     el("auth-submit").disabled = busy || !secure;
@@ -130,7 +178,11 @@
 
   function refreshControls() {
     const online = state === "online" && !change;
-    const usable = online && !sending;
+    const usable = online && !sending && !groupBusy;
+    el("group-select").disabled = !usable;
+    for (const form of [el("group-form"), el("member-form")]) {
+      for (const control of form.elements) control.disabled = !usable;
+    }
     el("channel-create").disabled = !usable;
     el("channel-name").disabled = !usable;
     for (const button of el("channels").querySelectorAll("button")) button.disabled = !usable;
@@ -156,6 +208,7 @@
     clearResponse();
     setState("offline");
     showMembers([]);
+    window.WavecoveVoice?.reset();
     el("chat-notice").textContent = reason;
   }
 
@@ -164,14 +217,19 @@
     loginRequest = null;
     const old = session;
     session = null;
+    window.WavecoveRoom?.close();
     window.WavecoveDirect?.close();
     disconnect("");
     if (old) revoke(old.token);
     resume = null;
     history.clear();
     drafts.clear();
-    catalog = [];
-    channel = "geral";
+    groups = [];
+    groupVersion++;
+    opening = groupBusy = false;
+    channel = "";
+    el("group-name").value = el("member-name").value = "";
+    el("group-status").textContent = el("member-status").textContent = "";
     editor.value = "";
     el("channel-name").value = "";
     el("self-name").textContent = "";
@@ -188,16 +246,31 @@
     username.focus();
   }
 
-  function connect() {
-    if (!session || socket) return;
+  async function connect() {
+    if (!session || socket || opening) return;
+    const owner = session;
+    opening = true;
     setState("connecting");
     el("chat-notice").textContent = "";
+    try {
+      await loadGroups(owner);
+      if (session !== owner) return;
+      if (!currentGroup()) channel = groups[0]?.channels[0]?.id;
+      if (!channel) throw new Error();
+      renderChannel();
+    } catch {
+      if (session === owner) disconnect("Não foi possível carregar seus grupos. Tente reconectar.");
+      return;
+    } finally {
+      if (session === owner) opening = false;
+    }
     const endpoint = new URL("/chat", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     let ws;
     try { ws = new WebSocket(endpoint); }
     catch { disconnect("Não foi possível abrir a conexão. Tente reconectar."); return; }
     socket = ws;
+    initialCatalog = true;
     function deadline(ms) {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => {
@@ -208,7 +281,7 @@
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       transmit({type: "hello", id: "channels-v1", name: session.name, token: session.token,
-        session: resume, channel, users: ["delete-v1"]});
+        session: resume, channel, users: ["delete-v1", "conference-v1"]});
     });
     ws.addEventListener("message", event => {
       if (socket !== ws) return;
@@ -250,27 +323,39 @@
     }
     if (event.type === "welcome" && state === "connecting") {
       resume = event.session;
-      channel = channelPattern.test(event.channel) ? event.channel : "geral";
+      channel = event.channel;
       renderChannel();
       setState("online");
-      editor.focus();
+      showMembers([]);
+      if (!el("channel-workspace").hidden && !el("chat-view").hidden) editor.focus();
       return;
     }
     if (state !== "online") return;
-    if (event.type === "channels" && Array.isArray(event.users)) {
-      catalog = event.users.filter(name => typeof name === "string" && channelPattern.test(name));
-      showChannels();
+    if (event.type.startsWith("conf")) { window.WavecoveVoice?.receive(event); return; }
+    // The initial WS catalog can include invitations received between GET /groups and hello.
+    let catalogChanged = false;
+    if (event.type === "channels" && initialCatalog && Array.isArray(event.users)) {
+      initialCatalog = false;
+      const known = new Set(groups.flatMap(group => group.channels.map(item => item.id)));
+      catalogChanged = known.size !== event.users.length || event.users.some(id => !known.has(id));
+    }
+    if (event.type === "groupschanged" || catalogChanged) {
+      const owner = session;
+      loadGroups(owner).catch(() => {
+        if (session === owner) el("group-status").textContent = "Não foi possível atualizar os grupos.";
+      });
       return;
     }
     if (event.type === "joined" && change && event.id === change.id && event.channel === change.channel) {
-      if (change.type === "create") el("channel-name").value = "";
+      window.WavecoveVoice?.reset();
       clearResponse();
       channel = event.channel;
       el("chat-notice").textContent = "";
+      el("member-status").textContent = el("member-name").value = "";
       showMembers([]);
       renderChannel();
       if (compact.matches) el("channel-drawer").open = false;
-      editor.focus();
+      if (!el("channel-workspace").hidden && !el("chat-view").hidden) editor.focus();
       return;
     }
     if (event.channel !== channel) return;
@@ -353,12 +438,12 @@
 
   function showChannels() {
     const channels = el("channels");
-    channels.replaceChildren(...catalog.map(name => {
+    channels.replaceChildren(...(currentGroup()?.channels || []).map(({id, name}) => {
       const item = document.createElement("li");
-      const button = node("button", name === channel ? "active" : "", "# " + name);
+      const button = node("button", id === channel ? "active" : "", "# " + name);
       button.type = "button";
-      button.dataset.channel = name;
-      if (channel === name) button.setAttribute("aria-current", "true");
+      button.dataset.channel = id;
+      if (channel === id) button.setAttribute("aria-current", "true");
       button.disabled = state !== "online" || !!change || !!sending;
       item.append(button);
       return item;
@@ -368,26 +453,23 @@
   function showMembers(names) {
     el("members").replaceChildren(...names.map(name => node("li", "", name)));
     el("member-count").textContent = String(names.length);
+    if (session && state === "online") window.WavecoveVoice?.configure({
+      send: transmit, username: session.name, channel, participants: names, mount: el("channel-voice")
+    });
   }
 
   function renderChannel() {
-    el("channel-title").textContent = "#" + channel;
-    editor.placeholder = "Mensagem em #" + channel;
+    showGroups();
+    editor.placeholder = "Mensagem em #" + nameOfChannel(channel);
     editor.value = drafts.get(channel) || "";
-    showChannels();
     showHistory();
     refreshControls();
   }
 
-  function requestChange(type, name) {
-    if (state !== "online" || change || sending || (type === "join" && channel === name)) return;
-    if (!channelPattern.test(name)) {
-      el("chat-notice").textContent = "Use de 2 a 24 letras minúsculas, números ou hífens no nome do canal.";
-      el("channel-name").focus();
-      return;
-    }
-    change = {type, id: crypto.randomUUID(), channel: name};
-    el("chat-notice").textContent = "Abrindo #" + name + "…";
+  function requestChange(id) {
+    if (state !== "online" || change || sending || channel === id || !nameOfChannel(id)) return;
+    change = {type: "join", id: crypto.randomUUID(), channel: id};
+    el("chat-notice").textContent = "Abrindo #" + nameOfChannel(id) + "…";
     refreshControls();
     responseTimer = setTimeout(() => disconnect("A troca de canal ficou sem confirmação. Tente reconectar."), 15000);
     transmit(change);
@@ -422,11 +504,14 @@
   }
   el("password-toggle").addEventListener("click", () => showPassword(password.type === "password"));
   el("logout-button").addEventListener("click", () => resetAccount());
-  function openDirect() {
+  function openDirect(event) {
     const owner = session;
     if (!owner) return;
+    window.WavecoveVoice?.leave();
+    const launcher = event.currentTarget;
     window.WavecoveDirect.open({
       username: owner.name, token: owner.token,
+      onBack: () => launcher.focus(),
       onExpired: () => { if (owner === session) resetAccount("Sua sessão expirou. Entre novamente."); }
     });
   }
@@ -435,12 +520,65 @@
   el("retry-button").addEventListener("click", connect);
   el("channels").addEventListener("click", event => {
     const button = event.target.closest("button[data-channel]");
-    if (button) requestChange("join", button.dataset.channel);
+    if (button) requestChange(button.dataset.channel);
   });
-  el("channel-form").addEventListener("submit", event => {
+  el("group-select").addEventListener("change", event => {
+    const group = groups.find(item => item.id === event.target.value);
+    event.target.value = currentGroup()?.id || "";
+    if (group?.channels.length) requestChange(group.channels[0].id);
+  });
+
+  async function editGroup(event) {
     event.preventDefault();
-    requestChange("create", el("channel-name").value.trim().toLowerCase());
-  });
+    if (!session || groupBusy || state !== "online" || change || sending) return;
+    const owner = session;
+    const form = event.currentTarget;
+    const creatingGroup = form === el("group-form");
+    const addingMember = form === el("member-form");
+    const group = currentGroup();
+    if (!creatingGroup && !group) return;
+    const input = form.querySelector("input");
+    const name = input.value.trim();
+    const status = el(addingMember ? "member-status" : "group-status");
+    if (addingMember ? !namePattern.test(name.replace(/^@/, "")) : !name || Array.from(name).length > 48) {
+      status.textContent = addingMember ? "Digite o ID de uma conta existente." : "Use de 1 a 48 caracteres no nome.";
+      input.focus();
+      return;
+    }
+    groupBusy = true;
+    refreshControls();
+    status.textContent = "";
+    try {
+      const path = creatingGroup ? "/groups" : "/groups/" + group.id + (addingMember ? "/members" : "/channels");
+      const data = await groupRequest(owner, path, addingMember ? {username: name.replace(/^@/, "")} : {name});
+      if (owner !== session) return;
+      // A preceding catalog request may finish after this write.
+      ++groupVersion;
+      if (addingMember || creatingGroup) {
+        const existing = groups.findIndex(item => item.id === data.id);
+        if (existing === -1) groups.push(data);
+        else groups[existing] = data;
+      } else {
+        const updated = groups.find(item => item.id === group.id);
+        if (updated && !updated.channels.some(item => item.id === data.id)) updated.channels.push(data);
+      }
+      input.value = "";
+      showGroups();
+      if (addingMember) status.textContent = "@" + name.replace(/^@/, "") + " faz parte do grupo.";
+      else {
+        form.closest("details").open = false;
+        requestChange(creatingGroup ? data.channels[0].id : data.id);
+      }
+      // Include changes other members made while this request was in flight.
+      await loadGroups(owner);
+    } catch (error) {
+      if (owner === session) status.textContent = error instanceof TypeError || error.name === "TimeoutError" ?
+        "Falha na conexão. Confira seus grupos antes de tentar novamente." : error.message;
+    } finally {
+      if (owner === session) { groupBusy = false; refreshControls(); }
+    }
+  }
+  for (const id of ["group-form", "channel-form", "member-form"]) el(id).addEventListener("submit", editGroup);
   editor.addEventListener("input", () => {
     if (editor.value) drafts.set(channel, editor.value);
     else drafts.delete(channel);

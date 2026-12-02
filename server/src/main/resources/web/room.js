@@ -48,7 +48,12 @@
 
   function openWindow(prefill) {
     if (currentWindow) currentWindow.close();
-    const dialog = document.createElement("dialog");
+    const chat = document.getElementById("chat-view");
+    const account = !chat.hidden;
+    if (account) window.WavecoveVoice?.leave();
+    const previousView = account ? chat : document.getElementById("auth-view");
+    const launcher = account ? document.getElementById("chat-secret-room") : opener;
+    const dialog = document.createElement("main");
     dialog.id = "secret-room";
     dialog.setAttribute("aria-labelledby", "room-title");
     // Only fixed interface markup goes here. Invitations and messages never enter HTML.
@@ -58,7 +63,7 @@
           <span class="room-emblem" aria-hidden="true"></span>
           <h2 id="room-title">Sala da Cachoeira</h2>
           <span id="room-status" role="status">Sem conta</span>
-          <button type="button" id="room-close" aria-label="Fechar sala">Fechar</button>
+          <button type="button" id="room-close">Voltar</button>
         </header>
         <div class="room-scene">
           <div class="room-art" aria-hidden="true"></div>
@@ -69,7 +74,7 @@
               <button type="button" class="room-primary" id="room-create">Criar sala</button>
               <button type="button" class="room-secondary" id="room-join">Entrar com convite</button>
             </div>
-            <form id="room-join-form" method="dialog" hidden>
+            <form id="room-join-form" hidden>
               <label for="room-invite">Código ou link do convite</label>
               <input id="room-invite" type="password" placeholder="Cole o convite aqui" autocomplete="off"
                      autocapitalize="none" spellcheck="false" maxlength="2048" required>
@@ -88,7 +93,7 @@
           </section>
           <ol id="room-messages" role="log" aria-label="Mensagens da sessão" aria-live="polite" aria-relevant="additions" tabindex="0" hidden></ol>
         </div>
-        <form id="room-compose" method="dialog" hidden>
+        <form id="room-compose" hidden>
           <label class="sr-only" for="room-text">Mensagem privada</label>
           <input id="room-file" type="file" accept=".jpg,.jpeg,.png,.mp4" hidden>
           <div class="room-write"><button type="button" id="room-attach" class="room-secondary" aria-label="Anexar foto ou vídeo"
@@ -484,24 +489,25 @@
       if (!dialog.isConnected) return;
       cleanup();
       document.removeEventListener("visibilitychange", pause);
-      dialog.close();
       dialog.remove();
+      previousView.hidden = false;
       currentWindow = null;
-      if (!document.hidden) opener.focus();
+      if (!document.hidden) launcher.focus();
     };
     get("leave").addEventListener("click", () => { if (active) end(active, "Sala encerrada."); });
     get("close").addEventListener("click", dismiss);
-    dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(); });
     currentWindow = {close: dismiss, showJoin};
+    previousView.hidden = true;
     document.body.append(dialog);
     display("lobby");
-    dialog.showModal();
     if (prefill !== null && secure) showJoin(prefill);
     else if (secure) get("create").focus();
     else get("close").focus();
   }
 
   opener.addEventListener("click", () => openWindow(null));
+  document.getElementById("chat-secret-room").addEventListener("click", () => openWindow(null));
+  window.WavecoveRoom = Object.freeze({close: () => currentWindow?.close()});
   window.addEventListener("pagehide", () => currentWindow?.close());
   window.addEventListener("hashchange", () => {
     const invite = stripInvitation();

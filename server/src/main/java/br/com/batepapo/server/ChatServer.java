@@ -32,7 +32,8 @@ public final class ChatServer implements AutoCloseable {
         this.port = port;
         this.turn = turn;
         var sessions = store == null ? null : new AccountSessions(System::nanoTime);
-        room = new Room(token, turn, System::nanoTime, sessions);
+        var groups = store == null ? null : new GroupStore(store);
+        room = new Room(token, turn, System::nanoTime, sessions, groups);
         var attachments = new AttachmentRoutes(room);
         app = Javalin.create(config -> {
             config.startup.showJavalinBanner = false;
@@ -54,8 +55,13 @@ public final class ChatServer implements AutoCloseable {
                 factory.setIdleTimeout(Duration.ofSeconds(60));
             });
             config.routes.get("/health", ctx -> ctx.contentType("application/json").result(store == null
-                    ? "{\"status\":\"ok\"}" : "{\"status\":\"ok\",\"directMessages\":true,\"profileAvatars\":true}"));
+                    ? "{\"status\":\"ok\"}" : "{\"status\":\"ok\",\"directMessages\":true,\"profileAvatars\":true,\"privateGroups\":true}"));
             if (store != null) {
+                var groupRoutes = new GroupRoutes(sessions, groups, room);
+                config.routes.get("/groups", groupRoutes::list);
+                config.routes.post("/groups", groupRoutes::create);
+                config.routes.post("/groups/{id}/channels", groupRoutes::channel);
+                config.routes.post("/groups/{id}/members", groupRoutes::member);
                 var direct = new DirectRoutes(sessions, new DirectStore(store));
                 config.routes.get("/direct/threads", direct::threads);
                 config.routes.get("/direct/messages/{peer}", direct::messages);

@@ -78,9 +78,10 @@ class AccountIntegrationTest {
             assertEquals("Marina", first.next("welcome").name());
             second.login("Pedro", pedro, null);
             second.next("welcome");
-            assertEquals(List.of("Marina", "Pedro"), second.next("presence").users());
+            assertEquals(List.of("Pedro"), second.next("presence").users());
             first.send(new Event("message", "ok", "Pedro", "Oi!", null, null, null, null));
-            assertEquals("Marina", second.next("message").name());
+            assertEquals("Marina", first.next("message").name());
+            assertTrue(second.events.stream().noneMatch(e -> e.type().equals("message")));
         }
     }
 

@@ -1,4 +1,4 @@
-WAVECOVE 1.11 — CONEXÃO PELA INTERNET
+WAVECOVE 1.14 — CONEXÃO PELA INTERNET
 
 Em cada computador Windows x64, extraia Wavecove-Windows-x64.zip inteiro
 e clique duas vezes em Abrir Wavecove.cmd dentro da pasta extraída.
@@ -7,18 +7,9 @@ Java já está incluído.
 1. No primeiro acesso, selecione Criar conta, escolha um usuário e uma senha.
    Nos próximos acessos, use Entrar. O usuário fica reservado para a conta.
 
-2. No canal onde quer conversar, clique em Convidar pessoa. Envie o texto
-   copiado junto com o ZIP do aplicativo. A outra pessoa copia o convite,
-   usa Colar convite na tela de entrada e confere o servidor e o canal.
-   Ao entrar ou criar sua própria conta, ela vai direto para o canal.
-   O endereço padrão é https://bate-papo-java.onrender.com. Para outro
-   endereço, abra Configurações do servidor. Cada pessoa guarda sua senha.
+2. Entrem no mesmo servidor. O endereço padrão é https://bate-papo-java.onrender.com. Cada pessoa usa sua própria conta.
 
-3. Procurem os dois nomes na lista de participantes do mesmo canal.
-   Os canais são públicos para as contas do servidor.
-   Testem com uma mensagem em cada sentido, uma foto e uma chamada.
-   A conexão gratuita do Render pode demorar cerca de um minuto para acordar.
-   Verificar servidor consulta /health; Entrar verifica a conta e abre o chat.
+3. Crie um grupo e adicione a outra conta pelo nome de usuário. Selecionem o mesmo grupo e canal para conversar ou entrar na chamada coletiva.
 
 Para conversar em particular, abra Conversas privadas, digite o nome da
 outra conta e clique em Abrir. O servidor guarda a mensagem para a próxima
@@ -32,12 +23,12 @@ OUTRA JANELA permite testar com duas sessões neste computador.
 Esse teste não substitui a conversa entre os dois computadores em redes distintas.
 Enter envia; Shift+Enter quebra a linha.
 
-Conversa e recuperação de texto nos canais públicos
+Conversa e recuperação de texto nos canais de grupo
   O histórico e o rascunho de cada canal ficam separados durante a sessão,
   somente na memória: até 500 itens por canal, em no máximo 20 canais.
   Trocar de canal preserva esses dados. Sair da sala ou fechar apaga tudo.
   Mensagens enviadas durante sua ausência não serão recuperadas.
-  Se o servidor reiniciar, os canais criados desaparecem e você volta a geral.
+  Ao reiniciar, o servidor recupera do banco os grupos, canais e membros.
 
   Clique com o botão direito para Copiar mensagem ou, nas suas mensagens,
   Editar novamente. Nas mensagens com falha, use também Recuperar texto.

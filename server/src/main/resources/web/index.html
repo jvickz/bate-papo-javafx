@@ -16,6 +16,7 @@
   <script defer src="/cave-scene.js"></script>
   <script defer src="/conversation-scene.js"></script>
   <script defer src="/room.js"></script>
+  <script defer src="/channel-voice.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -49,7 +50,7 @@
               <button class="primary auth-submit" type="submit" id="auth-submit"><span id="auth-submit-label">Entrar</span></button>
             </form>
           </div>
-          <button type="button" id="open-secret-room" class="quiet-button" aria-haspopup="dialog">Sala anônima</button>
+          <button type="button" id="open-secret-room" class="quiet-button">Sala anônima</button>
           <details id="registration-server">
             <summary>Configurações do servidor</summary>
             <div class="server-settings">
@@ -77,9 +78,21 @@
       </div>
     </header>
 
-    <div class="workspace">
+    <div class="workspace" id="channel-workspace">
       <aside class="channel-rail" aria-label="Navegação por canais">
         <div class="rail-landscape" aria-hidden="true"></div>
+        <div class="group-navigation">
+          <label for="group-select">Meus grupos</label>
+          <select id="group-select" disabled></select>
+          <details class="group-create">
+            <summary>Criar grupo</summary>
+            <form id="group-form">
+              <label for="group-name">Nome do grupo</label>
+              <input id="group-name" maxlength="96" required autocomplete="off">
+              <button type="submit" class="quiet-button">Criar grupo</button>
+            </form>
+          </details>
+        </div>
         <details id="channel-drawer" class="rail-section" open>
           <summary>Canais de texto<span class="caret" aria-hidden="true"></span></summary>
           <nav aria-label="Canais disponíveis"><ul class="channel-list" id="channels"></ul></nav>
@@ -87,18 +100,20 @@
             <summary><span class="plus" aria-hidden="true">+</span> Criar canal</summary>
             <form id="channel-form">
               <label for="channel-name">Nome do canal</label>
-              <input id="channel-name" name="channel" type="text" placeholder="nome-do-canal" autocapitalize="none" spellcheck="false" maxlength="24" required>
+              <input id="channel-name" name="channel" type="text" placeholder="Nome do canal" maxlength="96" required>
               <button class="quiet-button" id="channel-create" type="submit">Criar e entrar</button>
             </form>
           </details>
         </details>
+        <button type="button" id="chat-secret-room" class="quiet-button rail-room">Sala anônima</button>
+        <p id="group-status" class="notice" role="status"></p>
       </aside>
 
       <main class="conversation" aria-labelledby="channel-title">
         <header class="conversation-heading">
           <div>
-            <h1 id="channel-title">#geral</h1>
-            <p>Canal de texto público</p>
+            <h1 id="channel-title">Canais</h1>
+            <p id="channel-context"></p>
           </div>
         </header>
         <div class="feed">
@@ -123,8 +138,19 @@
 
       <aside class="member-rail" aria-label="Presença no canal">
         <details id="member-drawer" class="rail-section" open>
-          <summary>Participantes <span id="member-count" class="count">0</span><span class="caret" aria-hidden="true"></span></summary>
+          <summary>Online no canal <span id="member-count" class="count">0</span><span class="caret" aria-hidden="true"></span></summary>
           <ul id="members" class="member-list"></ul>
+        </details>
+        <div id="channel-voice"></div>
+        <details id="group-members-panel" class="rail-section">
+          <summary>Membros do grupo<span class="caret" aria-hidden="true"></span></summary>
+          <ul id="group-members" class="group-members"></ul>
+          <form id="member-form" hidden>
+            <label for="member-name">Adicionar por ID</label>
+            <input id="member-name" placeholder="@usuario" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="25">
+            <button type="submit" class="quiet-button">Adicionar membro</button>
+          </form>
+          <p class="notice" id="member-status" role="status"></p>
         </details>
       </aside>
     </div>

@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class ParticipantCard extends VBox {
-    ParticipantCard(ListView<String> people, TextArea composer, Consumer<String> openDirect, Supplier<String> ownName) {
+    ParticipantCard(ListView<String> people, TextArea composer, Consumer<String> openDirect, Runnable showChannel, Supplier<String> ownName) {
         super(6);
         setId("participantCard");
         getStyleClass().add("participant-card");
@@ -34,7 +34,7 @@ final class ParticipantCard extends VBox {
         var selection = people.getSelectionModel().selectedItemProperty();
         mention.setOnAction(event -> {
             String name = selection.get();
-            if (name != null) insertMention(composer, name);
+            if (name != null) { showChannel.run(); insertMention(composer, name); }
         });
         var direct = new Button("Privado");
         direct.setId("directParticipant");

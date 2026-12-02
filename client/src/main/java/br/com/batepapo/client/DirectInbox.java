@@ -8,7 +8,6 @@ import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -47,7 +46,8 @@ final class DirectInbox implements AutoCloseable {
         Attempt(String text, ImageDraft image) { this.text = text; this.image = image; }
     }
 
-    private final Stage stage = new Stage();
+    private final Stage stage;
+    private final BorderPane root = new BorderPane();
     private final DirectAccess access;
     private final ProfileAvatars avatars;
     private final String username;
@@ -89,35 +89,23 @@ final class DirectInbox implements AutoCloseable {
     private Boolean supported;
     private boolean previousServer;
 
-    DirectInbox(Stage owner, String address, String username, String token, ProfileAvatars avatars,
-                Runnable openSecretRoom, Consumer<Integer> unreadBadge) {
+    DirectInbox(Stage owner, DirectAccess access, String username, ProfileAvatars avatars,
+                Runnable openSecretRoom, Runnable backToChannel, Consumer<Integer> unreadBadge) {
         this.username = username;
         this.avatars = avatars;
         this.unreadBadge = unreadBadge;
-        access = new DirectAccess(address, username, token);
-        stage.initOwner(owner);
-        stage.setTitle("Conversas privadas · @" + username + " · Wavecove");
-        stage.getIcons().addAll(owner.getIcons());
+        this.access = access;
+        stage = owner;
         backdrop.setView(PixelBackdrop.View.DIRECT);
         backdrop.setPaused(!WindowsTitleBar.animationsEnabled());
-        stage.showingProperty().addListener(observable -> refreshBackdrop());
-        stage.iconifiedProperty().addListener(observable -> refreshBackdrop());
-        var root = new BorderPane();
         root.setId("directInbox");
         root.getStyleClass().add("direct-inbox");
-        root.setLeft(buildSidebar(openSecretRoom));
+        root.setLeft(buildSidebar(openSecretRoom, backToChannel));
         root.setCenter(buildThread());
-        var scene = new Scene(root, 840, 560);
-        scene.getStylesheets().addAll(owner.getScene().getStylesheets());
-        stage.setScene(scene);
-        stage.setMinWidth(700);
-        stage.setMinHeight(440);
-        stage.focusedProperty().addListener((o, before, focused) -> { if (focused) markRead(); });
-        stage.setOnShown(e -> WindowsTitleBar.apply(stage));
 
         timer = new Timeline(new KeyFrame(Duration.seconds(8), e -> {
             if (Boolean.FALSE.equals(supported)) return;
-            if (stage.isShowing() && !stage.isIconified() || ++ticks % 6 == 0) fetchThreads();
+            if (displayed() || ++ticks % 6 == 0) fetchThreads();
         }));
         timer.setCycleCount(Timeline.INDEFINITE);
         timer.play();
@@ -127,10 +115,7 @@ final class DirectInbox implements AutoCloseable {
 
     void open(String optionalPeer) {
         if (closed) return;
-        stage.show();
-        stage.setIconified(false);
-        stage.toFront();
-        stage.requestFocus();
+        refreshVisibility();
         if (optionalPeer != null) choosePeer(optionalPeer);
         else if (peer == null) recipient.requestFocus();
         // An explicit reopen also checks whether an older server has since been updated.
@@ -138,12 +123,11 @@ final class DirectInbox implements AutoCloseable {
         fetchFriends();
     }
 
-    void openFriendSearch() {
-        open(null);
+    void focusFriendSearch() {
         recipient.requestFocus();
     }
 
-    private VBox buildSidebar(Runnable openSecretRoom) {
+    private VBox buildSidebar(Runnable openSecretRoom, Runnable backToChannel) {
         var title = new Label("Privadas");
         title.getStyleClass().add("title");
         var accountId = wrapped("Seu ID: @" + username, "muted");
@@ -203,7 +187,11 @@ final class DirectInbox implements AutoCloseable {
         anonymous.getStyleClass().add("secret-entry");
         anonymous.setMaxWidth(Double.MAX_VALUE);
         anonymous.setOnAction(e -> openSecretRoom.run());
-        var sidebar = new VBox(10, title, accountId, newThread, personResult, friendNotice, friendsPanel,
+        var back = new Button("Voltar ao canal");
+        back.setId("directBack");
+        back.setMaxWidth(Double.MAX_VALUE);
+        back.setOnAction(e -> backToChannel.run());
+        var sidebar = new VBox(10, back, title, accountId, newThread, personResult, friendNotice, friendsPanel,
                 inboxNotice, threads, anonymous);
         sidebar.getStyleClass().add("direct-sidebar");
         sidebar.setPrefWidth(245);
@@ -271,8 +259,13 @@ final class DirectInbox implements AutoCloseable {
         return new VBox(top, feed, footer);
     }
 
-    private void refreshBackdrop() {
-        backdrop.setActive(!closed && stage.isShowing() && !stage.isIconified());
+    BorderPane view() { return root; }
+
+    private boolean displayed() { return root.getScene() != null && stage.isShowing() && !stage.isIconified(); }
+
+    void refreshVisibility() {
+        backdrop.setActive(!closed && displayed());
+        markRead();
     }
 
     private static Label wrapped(String text, String style) {
@@ -425,7 +418,7 @@ final class DirectInbox implements AutoCloseable {
                 try { threads.getItems().setAll(rows); selectCurrentThread(); }
                 finally { changingThreads = false; }
             }
-            if (peer != null && stage.isShowing() && !stage.isIconified()) {
+            if (peer != null && displayed()) {
                 long loaded = messages.getItems().isEmpty() ? 0 : messages.getItems().getLast().id();
                 var current = rows.stream().filter(row -> row.peer().equalsIgnoreCase(peer)).findFirst();
                 if (current.isPresent()) latestKnown = Math.max(latestKnown, current.get().latestId());
@@ -465,7 +458,7 @@ final class DirectInbox implements AutoCloseable {
                     notice.setText("");
                     messages.setPlaceholder(wrapped("Envie a primeira mensagem para @" + peer + ".", "muted"));
                     updateControls();
-                    if (stage.isShowing() && recipient.getText().isEmpty()) composer.requestFocus();
+                    if (displayed() && recipient.getText().isEmpty()) composer.requestFocus();
                 }
                 if (earlier) {
                     items.addAll(0, page);
@@ -602,8 +595,7 @@ final class DirectInbox implements AutoCloseable {
     }
 
     private void markRead() {
-        if (closed || readBusy || !peerReady || !atEnd || !stage.isShowing()
-                || stage.isIconified() || !stage.isFocused()) return;
+        if (closed || readBusy || !peerReady || !atEnd || !displayed() || !stage.isFocused()) return;
         var items = messages.getItems();
         long through = 0;
         for (int i = items.size() - 1; i >= 0; i--) {
@@ -737,8 +729,6 @@ final class DirectInbox implements AutoCloseable {
         timer.stop();
         backdrop.close();
         if (imageViewer != null) imageViewer.close();
-        stage.close();
-        access.close();
         drafts.clear();
         attempts.clear();
         images.clear();

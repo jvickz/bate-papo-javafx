@@ -1,0 +1,201 @@
+package br.com.batepapo.client;
+
+import javafx.application.Platform;
+import javafx.geometry.Pos;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+
+import java.util.function.Consumer;
+
+/** The channel confirmed by the socket determines which group's channel list is shown. */
+final class GroupNavigation extends VBox {
+    private final ComboBox<DirectAccess.Group> groups = new ComboBox<>();
+    private final MenuButton manage = new MenuButton("+");
+    private final MenuItem memberAction = new MenuItem("Adicionar pessoa");
+    private final TextField entry = new TextField();
+    private final Button submit = new Button();
+    private final HBox form = new HBox(4, entry, submit);
+    private final Label notice = new Label();
+    private final Consumer<String> join;
+    private final Runnable renderChannels;
+    private DirectAccess access;
+    private String username, channel;
+    private boolean updating, online, posting, creating;
+    private int version;
+
+    GroupNavigation(Consumer<String> join, Runnable renderChannels) {
+        super(5);
+        this.join = join;
+        this.renderChannels = renderChannels;
+        var heading = new Label("GRUPOS");
+        heading.getStyleClass().add("eyebrow");
+        heading.setLabelFor(groups);
+        groups.setId("groups");
+        groups.setAccessibleText("Escolher grupo");
+        groups.setPromptText("Carregando grupos…");
+        groups.setMaxWidth(Double.MAX_VALUE);
+        groups.setMinWidth(0);
+        HBox.setHgrow(groups, Priority.ALWAYS);
+        groups.setOnAction(e -> {
+            if (updating) return;
+            var chosen = groups.getValue();
+            if (chosen != null && !chosen.channels().isEmpty() && !chosen.equals(current())) {
+                hideForm();
+                join.accept(chosen.channels().getFirst().id());
+                selectConfirmed();
+            }
+        });
+        manage.setId("manageGroups");
+        manage.setAccessibleText("Gerenciar grupos");
+        var newGroup = new MenuItem("Criar grupo");
+        newGroup.setId("newGroup");
+        newGroup.setOnAction(e -> showForm(true));
+        memberAction.setId("newGroupMember");
+        memberAction.setOnAction(e -> showForm(false));
+        var members = new MenuItem("Ver membros");
+        members.setOnAction(e -> {
+            hideForm();
+            var group = current();
+            if (group != null) notice.setText("Membros: " + String.join(", ", group.members()));
+        });
+        var reload = new MenuItem("Atualizar grupos");
+        reload.setOnAction(e -> { notice.setText(""); refresh(); });
+        manage.getItems().addAll(newGroup, memberAction, members, reload);
+        entry.setId("groupEntry");
+        entry.setMinWidth(0);
+        HBox.setHgrow(entry, Priority.ALWAYS);
+        entry.setOnAction(e -> submit.fire());
+        submit.setId("submitGroup");
+        submit.setOnAction(e -> submit());
+        form.managedProperty().bind(form.visibleProperty());
+        form.setVisible(false);
+        notice.setId("groupNotice");
+        notice.setWrapText(true);
+        notice.getStyleClass().add("muted");
+        notice.visibleProperty().bind(notice.textProperty().isNotEmpty());
+        notice.managedProperty().bind(notice.visibleProperty());
+        var row = new HBox(5, groups, manage);
+        row.setAlignment(Pos.CENTER_LEFT);
+        getChildren().addAll(heading, row, form, notice);
+        updateControls();
+    }
+
+    void start(DirectAccess access, String username, String channel) {
+        this.access = access;
+        this.username = username;
+        this.channel = channel;
+        refresh();
+    }
+
+    void reset() {
+        access = null;
+        username = channel = null;
+        ++version;
+        posting = online = false;
+        updating = true;
+        try { groups.getItems().clear(); groups.setValue(null); }
+        finally { updating = false; }
+        hideForm();
+        updateControls();
+    }
+
+    void refresh() {
+        if (access == null) return;
+        int request = ++version;
+        access.groups().whenComplete((rows, error) -> Platform.runLater(() -> {
+            if (version != request) return;
+            if (error != null) {
+                notice.setText("Não foi possível carregar os grupos.");
+                return;
+            }
+            updating = true;
+            try { groups.getItems().setAll(rows); }
+            finally { updating = false; }
+            selectConfirmed();
+            renderChannels.run();
+        }));
+    }
+
+    void confirm(String channel) {
+        if (!java.util.Objects.equals(this.channel, channel)) hideForm();
+        this.channel = channel;
+        selectConfirmed();
+    }
+
+    DirectAccess.Group current() {
+        return groups.getItems().stream().filter(group -> group.channels().stream().anyMatch(c -> c.id().equals(channel)))
+                .findFirst().orElse(null);
+    }
+
+    String title(String id) {
+        return groups.getItems().stream().flatMap(g -> g.channels().stream()).filter(c -> c.id().equals(id))
+                .map(DirectAccess.Channel::name).findFirst().orElse("Canal");
+    }
+
+    boolean canCreateChannel() {
+        var group = current();
+        return group != null && group.owner().equalsIgnoreCase(username);
+    }
+
+    void setOnline(boolean online) {
+        this.online = online;
+        updateControls();
+    }
+
+    private void selectConfirmed() {
+        updating = true;
+        try { groups.setValue(current()); }
+        finally { updating = false; }
+        updateControls();
+    }
+
+    private void updateControls() {
+        groups.setDisable(!online || posting || groups.getItems().isEmpty());
+        manage.setDisable(!online || posting || access == null);
+        memberAction.setDisable(!canCreateChannel() || current().personal());
+        form.setDisable(!online || posting);
+    }
+
+    private void showForm(boolean creating) {
+        this.creating = creating;
+        entry.clear();
+        entry.setPromptText(creating ? "Nome do grupo" : "@usuário");
+        entry.setAccessibleText(entry.getPromptText());
+        submit.setText(creating ? "Criar" : "Adicionar");
+        notice.setText("");
+        form.setVisible(true);
+        entry.requestFocus();
+    }
+
+    private void hideForm() {
+        notice.setText("");
+        entry.clear();
+        form.setVisible(false);
+    }
+
+    private void submit() {
+        String value = entry.getText().strip();
+        if (posting || !online || value.isEmpty()) return;
+        var group = current();
+        if (!creating && group == null) return;
+        var origin = access;
+        boolean newGroup = creating;
+        posting = true;
+        updateControls();
+        var request = newGroup ? origin.createGroup(value) : origin.addMember(group.id(), value);
+        request.whenComplete((saved, error) -> Platform.runLater(() -> {
+            if (access != origin) return;
+            posting = false;
+            updateControls();
+            if (error != null) { notice.setText(reason(error)); return; }
+            hideForm();
+            if (newGroup && online) join.accept(saved.channels().getFirst().id());
+            else notice.setText("Membros: " + String.join(", ", saved.members()));
+            refresh();
+        }));
+    }
+
+    static String reason(Throwable error) {
+        return error.getCause() != null ? error.getCause().getMessage() : error.getMessage();
+    }
+}

@@ -138,18 +138,15 @@
     const nextMode = auth.dataset.mode === "register" ? "register" : "login";
     if (mode !== nextMode) phase = 0;
     mode = nextMode;
-    if (!context || auth.hidden || document.hidden || document.querySelector("dialog[open]")) return;
+    if (!context || auth.hidden || document.hidden) return;
     draw();
     if (!reduced.matches) frame = requestAnimationFrame(tick);
   }
 
   new MutationObserver(update).observe(auth, {attributes: true, attributeFilter: ["data-mode", "hidden"]});
-  // The room removes its dialog before the closing toggle can reach the document.
-  new MutationObserver(update).observe(document.body, {childList: true});
   new ResizeObserver(update).observe(canvas);
   reduced.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
-  document.addEventListener("toggle", event => { if (event.target instanceof HTMLDialogElement) update(); }, true);
   update();
 
   document.getElementById("registration-origin").textContent = location.origin;

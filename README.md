@@ -2,7 +2,7 @@
 
 Abra o [Wavecove Web](https://bate-papo-java.onrender.com/) para entrar com a mesma conta, conversar nos canais e acessar mensagens privadas. O servidor entrega a página e a API na mesma origem. Para executar localmente e consultar a análise de arquitetura, privacidade e operação, veja o [guia do cliente web](docs/WEB-E-ANALISE.md).
 
-Aplicativo JavaFX em português com canais públicos em tempo real e conversas privadas com texto e imagens. As mensagens privadas ficam no servidor para que o destinatário possa lê-las depois de entrar.
+Aplicativo JavaFX em português com grupos privados e canais em tempo real e conversas privadas com texto e imagens. As mensagens privadas ficam no servidor para que o destinatário possa lê-las depois de entrar.
 
 A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a lua entre falésias e reflexos no mar. Nas privadas, a vista de dentro do bote acompanha uma caverna escura, com tochas e reflexos animados. Os títulos usam VT323 e as mensagens usam Segoe UI. O cadastro tem uma animação própria. Os fundos respeitam a preferência por movimento reduzido.
 
@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.13.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.14.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - `Wavecove-Windows-x64.zip`: versão portátil. Extraia **toda** a pasta e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -24,8 +24,8 @@ Java está incluído no pacote. O servidor roda separadamente. `localhost` funci
 O servidor desta instalação está em **https://bate-papo-java.onrender.com**, no plano gratuito do workspace My Workspace.
 
 1. Abra o Wavecove e selecione **Criar conta**. Escolha um usuário de 3 a 24 caracteres (letras sem acento, números e sublinhado) e uma senha de 12 a 128 caracteres. Nas próximas vezes, escolha **Entrar**.
-2. Entre no canal onde quer conversar. Clique em **Convidar pessoa** e envie o texto copiado e o ZIP portátil à outra pessoa.
-3. Quem receber extrai o ZIP, abre **Abrir Wavecove.cmd**, copia o texto do convite e clica em **Colar convite** na tela de entrada. O app mostra o canal e o servidor. Ao entrar ou criar a própria conta, a pessoa vai direto para o canal. Se já estiver conectada ao mesmo servidor, pode escolher o canal na lateral.
+2. Cada conta começa no próprio espaço privado. Para conversar com outras pessoas, crie um grupo e adicione as contas pelo nome de usuário.
+3. Os membros podem selecionar o grupo e conversar nos canais dele. O responsável pelo grupo pode criar canais para assuntos diferentes.
 
 O acesso por conta está disponível desde a versão 1.7. Apelidos das versões anteriores eram temporários. A primeira pessoa a cadastrar um nome passa a usá-lo com a própria senha.
 
@@ -58,11 +58,11 @@ O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servido
 
 ## Criar canais e testar uma conversa
 
-Após entrar, use **novo-canal** e **+** na lateral para criar e entrar em um canal. Clique em um canal da lista para trocar. Nomes têm de 2 a 24 letras minúsculas, números ou hífens (por exemplo `amigos` ou `projeto-java`). Todas as contas conectadas podem ver, criar e entrar nos canais. As chamadas de voz são privadas entre dois participantes.
+Selecione um grupo na lateral para ver seus canais. Cada grupo tem seu próprio canal inicial. O servidor só entrega a lista, a presença e as mensagens do canal a quem tem acesso. O grupo pessoal pertence a uma única conta.
 
-Para testar no mesmo computador, abra duas janelas do Wavecove e entre com uma conta diferente em cada uma. Escolha o mesmo canal e envie uma mensagem em cada sentido.
+Para testar com duas contas, crie um grupo compartilhado, adicione a segunda conta e abra o mesmo canal nas duas sessões. O grupo, seus canais e a associação dos membros ficam no banco. O histórico de mensagens de canal e os rascunhos ficam na sessão.
 
-Trocar de canal preserva rascunhos e histórico durante a sessão. O menu de contexto permite copiar mensagens e recuperar texto de envios recusados. Reiniciar o servidor encerra os canais temporários. As contas permanecem no banco.
+Na chamada do canal, até seis membros podem participar por voz. Cada pessoa escolhe quando entrar, silenciar o próprio microfone ou sair. Trocar de canal ou perder a conexão encerra a participação. As mensagens diretas e a Sala da Cachoeira abrem dentro da própria janela.
 
 Na versão 1.10, use **⋯ → Responder** para incluir uma citação. Cancelar a citação preserva o texto digitado. Para mencionar alguém, selecione a pessoa em **Participantes** e clique em **Mencionar**. A mensagem aparece no canal para todos que estiverem nele.
 
@@ -113,6 +113,12 @@ Nas opções de conexão, use `ws://localhost:8080` e cadastre uma conta diferen
 
 As ferramentas ficam no cache do usuário `%LOCALAPPDATA%\BatePapo\build-tools`, sem alteração global do PATH ou JAVA_HOME. O bootstrap verifica SHA-256 do JDK e SHA-512 do Maven. Dependências são resolvidas pelo Maven Central.
 
+Para verificar a chamada coletiva no Windows com microfones sintéticos, execute o teste abaixo após gerar os JARs. Ele usa Edge, Python com Playwright e um banco temporário. O teste verifica áudio recebido por três navegadores e também pelo cliente nativo.
+
+```powershell
+python scripts/test-group-voice.py --desktop-jar client/target/client-1.0.0.jar
+```
+
 ## Gerar distribuição
 
 ```powershell
@@ -138,14 +144,14 @@ Para outro provedor, execute a imagem Docker atrás de um proxy HTTPS que aceite
 
 ## Funcionamento e limites
 
-- Até 20 canais (incluindo `geral`) e 64 conexões simultâneas no servidor, incluindo conexões ainda não autenticadas.
+- Até 64 conexões simultâneas no servidor, incluindo conexões ainda não autenticadas.
 - Usuários de 3 a 24 caracteres. Cada nome é único, independentemente de maiúsculas e minúsculas. Uma conexão de chat por conta.
 - Mensagens de até 2000 caracteres Unicode; 5 mensagens por segundo por cliente.
 - Quadros JSON de até 16 KiB, filas limitadas e autenticação em até 10 segundos.
 - Presença, heartbeat e reconexão com espera crescente de até 30 segundos.
 - Mensagens pendentes expiram após 15 segundos sem confirmação. Não são reenviadas automaticamente.
 - “Confirmada pelo servidor” não significa lida nem recebida por alguém que estava offline.
-- Nos canais públicos, o histórico fica na memória do cliente, até 500 itens por canal e 20 canais. Sair ou fechar limpa esse histórico.
+- Nos canais de grupo, o histórico fica na memória do cliente, até 500 itens por canal e 20 canais. Sair ou fechar limpa esse histórico.
 - O banco guarda as contas, os verificadores de senha com sal individual, as mensagens privadas e a posição de leitura de cada participante. O histórico privado é consultado em páginas de 50 mensagens.
 
 ## Organização

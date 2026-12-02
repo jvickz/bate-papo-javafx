@@ -4,7 +4,6 @@ import br.com.batepapo.protocol.Protocol;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.*;
 import javafx.scene.image.Image;
@@ -33,7 +32,7 @@ final class SecretRoomWindow {
     }
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final int MEDIA_HISTORY_BYTES = 32_000_000;
-    private final Stage stage = new Stage();
+    private final Stage stage;
     private final WaterfallBackdrop waterfall = new WaterfallBackdrop();
     private final StackPane landscape = new StackPane(waterfall);
     private final BorderPane root = new BorderPane(landscape);
@@ -54,16 +53,15 @@ final class SecretRoomWindow {
     private int mediaBytes;
     private boolean ready, sending;
 
-    SecretRoomWindow(Stage owner, String address, Runnable onHidden) {
+    SecretRoomWindow(Stage owner, String address, Runnable goBack) {
         this.address = address;
-        stage.initOwner(owner);
-        stage.setTitle("Sala da Cachoeira · Wavecove");
-        stage.getIcons().addAll(owner.getIcons());
+        stage = owner;
         root.getStyleClass().add("secret-root");
         var spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        var header = new HBox(12, emblem(), label("Wavecove", "secret-brand"),
-                label("/", "secret-slash"), label("Conversa privada", "secret-section"), spacer, status, leave);
+        var back = button("Voltar", "secretExit", false, goBack);
+        var header = new HBox(12, back, emblem(), label("Wavecove", "secret-brand"),
+                label("/", "secret-slash"), label("Sala anônima", "secret-section"), spacer, status, leave);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("secret-header");
         root.setTop(header);
@@ -91,26 +89,19 @@ final class SecretRoomWindow {
         mediaNotice.visibleProperty().bind(mediaNotice.managedProperty());
         editor.textProperty().addListener(o -> updateComposer());
         composer = new MessageComposer(editor, send, count, attach);
-        var scene = new Scene(root, 920, 610);
-        scene.getStylesheets().addAll(owner.getScene().getStylesheets());
-        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/secret.css")).toExternalForm());
-        stage.setScene(scene);
-        stage.setMinWidth(640);
-        stage.setMinHeight(510);
-        boolean animate = WindowsTitleBar.animationsEnabled();
-        waterfall.setPaused(!animate);
-        stage.iconifiedProperty().addListener((o, before, minimized) -> waterfall.setPaused(!animate || minimized));
-        stage.setOnShown(e -> WindowsTitleBar.apply(stage));
-        stage.setOnHidden(e -> {
-            reset();
-            waterfall.close();
-            onHidden.run();
-        });
+        root.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/secret.css")).toExternalForm());
+        refreshVisibility();
         lobby("");
     }
 
-    void show() { stage.show(); stage.setIconified(false); stage.toFront(); stage.requestFocus(); }
-    void close() { stage.close(); }
+    BorderPane view() { return root; }
+
+    void refreshVisibility() { waterfall.setPaused(stage.isIconified() || !WindowsTitleBar.animationsEnabled()); }
+
+    void close() {
+        reset();
+        waterfall.close();
+    }
 
     private void lobby(String feedback) {
         leave.setVisible(false);

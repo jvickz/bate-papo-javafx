@@ -3,22 +3,17 @@
   --dm-edge: #3b454f;
   --dm-muted: #aebdc8;
   --dm-light: #f0ca9b;
-  width: min(940px, calc(100% - 32px));
-  height: min(690px, calc(100dvh - 40px));
-  max-width: none;
-  max-height: none;
-  margin: auto;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
-  border: 1px solid #46515d;
-  border-radius: 16px;
   background: #10161e;
   color: #edf0f2;
-  box-shadow: 0 25px 90px #04070ddd;
   font-family: "Segoe UI", sans-serif;
 }
-.dm-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.dm-dialog::backdrop { background: #060a12c9; }
 .dm-dialog [hidden] { display: none !important; }
 .dm-dialog h2, .dm-dialog h3, .dm-dialog p, .dm-dialog ul, .dm-dialog ol { margin: 0; }
 .dm-dialog button, .dm-dialog input, .dm-dialog textarea { font: inherit; }
@@ -92,7 +87,6 @@
 .dm-image-viewer img { display: block; max-width: min(960px, 100%); max-height: 74dvh; margin: 10px auto 0; object-fit: contain; }
 .dm-line .dm-view-image { margin-top: 4px; }
 @media (max-width: 620px) {
-  .dm-dialog { width: calc(100% - 12px); height: calc(100dvh - 16px); border-radius: 11px; }
   .dm-header { padding: 12px; }
   .dm-header h2 { font-size: 1.1rem; }
   .dm-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }

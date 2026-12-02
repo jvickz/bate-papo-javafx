@@ -551,3 +551,17 @@
 .voice-panel:idle .voice-status { -fx-text-fill: #aec4cc; }
 .voice-panel:idle .button { -fx-background-color: #172e3c; -fx-border-color: transparent; -fx-background-radius: 6; -fx-border-radius: 6; }
 .voice-panel:idle .button:focused { -fx-border-color: #84d7c9; }
+
+.group-navigation, .group-navigation > .viewport { -fx-background-color: #0b1926; }
+.group-navigation { -fx-padding: 0; -fx-border-width: 0; }
+#groups, #manageGroups {
+    -fx-background-color: #152b3a;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-border-color: #345361;
+}
+#groups .list-cell, #manageGroups .label { -fx-text-fill: #d2e9eb; }
+#groups .list-view { -fx-background-color: #142733; }
+#groups .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
+#manageGroups .context-menu .label { -fx-text-fill: #d2e9eb; }
+#manageGroups .context-menu { -fx-background-color: #142733; }

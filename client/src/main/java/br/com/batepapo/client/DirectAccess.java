@@ -49,6 +49,29 @@ final class DirectAccess implements AutoCloseable {
         return name != null && name.matches("[A-Za-z0-9_]{3,24}");
     }
 
+    record Channel(String id, String name) {}
+    record Group(String id, String name, String owner, boolean personal, List<Channel> channels, List<String> members) {
+        @Override public String toString() { return name; }
+    }
+
+    CompletableFuture<List<Group>> groups() {
+        return request("/groups", null, 2 * 1024 * 1024).thenApply(bytes -> List.of(decode(bytes, Group[].class)));
+    }
+
+    CompletableFuture<Group> createGroup(String name) {
+        return request("/groups", java.util.Map.of("name", name), 65536).thenApply(bytes -> decode(bytes, Group.class));
+    }
+
+    CompletableFuture<Channel> createChannel(String group, String name) {
+        return request("/groups/" + Protocol.validateChannel(group) + "/channels", java.util.Map.of("name", name), 4096)
+                .thenApply(bytes -> decode(bytes, Channel.class));
+    }
+
+    CompletableFuture<Group> addMember(String group, String user) {
+        return request("/groups/" + Protocol.validateChannel(group) + "/members", java.util.Map.of("username", user), 65536)
+                .thenApply(bytes -> decode(bytes, Group.class));
+    }
+
     CompletableFuture<PersonMatch> findPerson(String name) {
         return request(peerPath("people", name), null, 4096)
                 .thenApply(data -> new PersonMatch(checkPerson(decode(data, DirectChat.Person.class)), true))
@@ -204,6 +227,18 @@ final class DirectAccess implements AutoCloseable {
                 }
                 int status = response.statusCode();
                 if (status == 200 || status == 201 || status == 204 || status == 304 && tag != null) return response;
+                if (path.startsWith("/groups")) {
+                    String message = switch (status) {
+                        case 400 -> "Confira o nome informado.";
+                        case 401 -> "Entre novamente na sua conta.";
+                        case 403 -> "Somente quem criou o grupo pode fazer isso.";
+                        case 404 -> "Grupo ou conta indisponível.";
+                        case 409 -> "Confira se o canal já existe ou se o limite do grupo foi atingido.";
+                        case 429 -> "Muitas solicitações. Aguarde um momento.";
+                        default -> "Não foi possível acessar os grupos.";
+                    };
+                    throw new IllegalStateException(message);
+                }
                 boolean missingRoute = status == 404 && !response.headers().firstValue("Content-Type").orElse("")
                         .startsWith("application/json");
                 throw new RequestFailure(status, path.equals("/direct/threads"), missingRoute);

@@ -20,10 +20,10 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OnlineSmokeTest {
-    private static final String CHANNEL = "teste-rede";
+    private String channel;
     @TempDir Path files;
 
-    /** Uses two existing, operator-owned accounts. All application messages are sent in #teste-rede. */
+    /** Uses two existing, operator-owned accounts. Creates a private test group for the two accounts. */
     @Test
     @EnabledIfEnvironmentVariable(named = "BATEPAPO_TEST_URL", matches = ".+")
     void twoExistingAccountsExchangeMessagesAndPhotoOnline() throws Exception {
@@ -54,22 +54,27 @@ class OnlineSmokeTest {
             try {
                 var userB = accounts.authenticate(url, nameB, passwordB, false).get(95, TimeUnit.SECONDS);
                 try {
+                    try (var groups = new DirectAccess(url, userA.username(), userA.token())) {
+                        var group = groups.createGroup("Teste de rede " + UUID.randomUUID().toString().substring(0, 8))
+                                .get(30, TimeUnit.SECONDS);
+                        channel = group.channels().getFirst().id();
+                        groups.addMember(group.id(), userB.username()).get(30, TimeUnit.SECONDS);
+                    }
                     a.connect(url, userA.username(), userA.token());
                     b.connect(url, userB.username(), userB.token());
-                    var catalog = eventsA.await("channels", e -> true);
-                    eventsB.await("channels", e -> true);
-                    if (catalog.users().contains(CHANNEL)) a.joinChannel(CHANNEL);
-                    else a.createChannel(CHANNEL);
-                    eventsA.await("joined", e -> CHANNEL.equals(e.channel()));
-                    var firstPresence = eventsA.await("presence", e -> CHANNEL.equals(e.channel()));
+                    eventsA.await("channels", e -> e.users().contains(channel));
+                    eventsB.await("channels", e -> e.users().contains(channel));
+                    a.joinChannel(channel);
+                    eventsA.await("joined", e -> channel.equals(e.channel()));
+                    var firstPresence = eventsA.await("presence", e -> channel.equals(e.channel()));
                     assertEquals(List.of(userA.username()), firstPresence.users(),
                             "Reserve #teste-rede para os dois participantes de teste.");
                     String isolated = a.send("Verificação de isolamento entre canais");
                     assertMessage(eventsA, isolated, userA.username(), "Verificação de isolamento entre canais");
-                    b.joinChannel(CHANNEL);
-                    eventsB.await("joined", e -> CHANNEL.equals(e.channel()));
+                    b.joinChannel(channel);
+                    eventsB.await("joined", e -> channel.equals(e.channel()));
                     assertFalse(eventsB.events.stream().anyMatch(e -> isolated.equals(e.id())));
-                    var participants = eventsB.await("presence", e -> CHANNEL.equals(e.channel())
+                    var participants = eventsB.await("presence", e -> channel.equals(e.channel())
                             && e.users().containsAll(List.of(userA.username(), userB.username())));
                     assertEquals(2, participants.users().size(), "Reserve #teste-rede para os dois participantes de teste.");
 
@@ -82,17 +87,17 @@ class OnlineSmokeTest {
                     eventsB.await("attachments", e -> true);
                     Path photo = files.resolve("teste-" + UUID.randomUUID() + ".png");
                     assertTrue(ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", photo.toFile()));
-                    a.attachmentTransfer(CHANNEL).upload(photo).get(65, TimeUnit.SECONDS);
+                    a.attachmentTransfer(channel).upload(photo).get(65, TimeUnit.SECONDS);
                     var media = eventsB.await("attachment", e -> userA.username().equals(e.name())
-                            && CHANNEL.equals(e.channel()) && photo.getFileName().toString().equals(e.text()));
+                            && channel.equals(e.channel()) && photo.getFileName().toString().equals(e.text()));
                     assertArrayEquals(Files.readAllBytes(photo),
-                            b.attachmentTransfer(CHANNEL).download(media.id(), Attachment.PNG).get(65, TimeUnit.SECONDS));
-                    a.deleteMessage(firstDelivery.session(), CHANNEL);
+                            b.attachmentTransfer(channel).download(media.id(), Attachment.PNG).get(65, TimeUnit.SECONDS));
+                    a.deleteMessage(firstDelivery.session(), channel);
                     eventsB.await("deleted", e -> firstDelivery.session().equals(e.id()));
-                    a.deleteMessage(media.session(), CHANNEL);
+                    a.deleteMessage(media.session(), channel);
                     eventsB.await("deleted", e -> media.session().equals(e.id()));
                     var unavailable = assertThrows(java.util.concurrent.ExecutionException.class,
-                            () -> b.attachmentTransfer(CHANNEL).download(media.id(), Attachment.PNG).get(65, TimeUnit.SECONDS));
+                            () -> b.attachmentTransfer(channel).download(media.id(), Attachment.PNG).get(65, TimeUnit.SECONDS));
                     assertTrue(unavailable.getCause().getMessage().contains("Anexo indisponível"));
                 } finally {
                     accounts.logout(url, userB.token());
@@ -106,9 +111,9 @@ class OnlineSmokeTest {
         }
     }
 
-    private static Event assertMessage(Inbox inbox, String id, String sender, String text) throws Exception {
+    private Event assertMessage(Inbox inbox, String id, String sender, String text) throws Exception {
         var message = inbox.await("message", e -> id.equals(e.id()));
-        assertEquals(CHANNEL, message.channel());
+        assertEquals(channel, message.channel());
         assertEquals(sender, message.name());
         assertEquals(text, message.text());
         return message;
@@ -120,12 +125,12 @@ class OnlineSmokeTest {
         return value;
     }
 
-    private static final class Inbox {
+    private final class Inbox {
         private final List<Event> events = new CopyOnWriteArrayList<>();
 
         void accept(Event event) {
             if (event.type().equals("channels") || event.type().equals("attachments") || event.type().equals("error")
-                    || CHANNEL.equals(event.channel())) events.add(event);
+                    || java.util.Objects.equals(channel, event.channel())) events.add(event);
         }
 
         Event await(String type, Predicate<Event> condition) throws Exception {

@@ -179,10 +179,10 @@ class ChatAppTest {
                 public void message(String body) { incoming.add(body); }
                 public void ended(String reason) {}
             })) {
-                Stage guest = fx(() -> javafx.stage.Window.getWindows().stream()
-                        .filter(Stage.class::isInstance).map(Stage.class::cast)
-                        .filter(w -> w.getOwner() == main && w.getScene().lookup("#secretCreate") != null)
-                        .findFirst().orElseThrow());
+                Stage guest = main;
+                assertTrue(fx(() -> guest.getScene().lookup("#secretCreate") != null));
+                assertFalse(fx(() -> javafx.stage.Window.getWindows().stream().anyMatch(w ->
+                        w instanceof Stage child && child.getOwner() == main)));
                 assertTrue(waiting.await(10, TimeUnit.SECONDS));
                 var invite = host.invite();
                 fx(() -> {
@@ -222,6 +222,8 @@ class ChatAppTest {
                 fx(() -> { snapshot(guest, "conversa-na-cachoeira"); return null; });
                 host.close();
                 awaitFx(() -> guest.getScene().lookup("#secretCreate") != null && feed.getItems().isEmpty());
+                fx(() -> { ((Button) guest.getScene().lookup("#secretExit")).fire(); return null; });
+                assertNotNull(fx(() -> main.getScene().lookup("#join")));
             } finally { fx(() -> { app.stop(); main.close(); return null; }); }
         }
     }
@@ -260,6 +262,8 @@ class ChatAppTest {
             Stage caller = loginForVoice(alice, host.port(), "Alice");
             Stage recipient = loginForVoice(beto, host.port(), "Beto");
             try {
+                sharedGroup(caller, "Beto");
+                enterSharedGroup(recipient);
                 awaitFx(() -> {
                     var list = (ListView<?>) caller.getScene().lookup("#participants");
                     return list != null && list.getItems().contains("Beto")
@@ -344,10 +348,9 @@ class ChatAppTest {
                 fx(() -> {
                     ((TextField) caller.getScene().lookup("#channelName")).setText("porto");
                     ((Button) caller.getScene().lookup("#createChannel")).fire();
-                    assertTrue(callers.getFirst().closed, "Trocar de canal deve encerrar o áudio imediatamente");
                     return null;
                 });
-                awaitFx(() -> recipients.getFirst().closed && !recipient.getScene().lookup("#voiceDuration").isVisible());
+                awaitFx(() -> callers.getFirst().closed && recipients.getFirst().closed && !recipient.getScene().lookup("#voiceDuration").isVisible());
             } finally {
                 fx(() -> { alice.stop(); beto.stop(); caller.close(); recipient.close(); return null; });
             }
@@ -371,11 +374,51 @@ class ChatAppTest {
         return stage;
     }
 
-    private static Stage privateWindow(Stage owner) {
-        return javafx.stage.Window.getWindows().stream()
-                .filter(window -> window instanceof Stage child && child.getOwner() == owner
-                        && child.getScene().lookup("#directInbox") != null)
-                .map(Stage.class::cast).findFirst().orElse(null);
+    private static Stage privateView(Stage owner) {
+        assertFalse(javafx.stage.Window.getWindows().stream().anyMatch(w -> w instanceof Stage child
+                && child.getOwner() == owner && child.getScene().lookup("#directInbox") != null));
+        return owner.getScene().lookup("#directInbox") == null ? null : owner;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ComboBox<DirectAccess.Group> groupSelector(Stage stage) {
+        return (ComboBox<DirectAccess.Group>) stage.getScene().lookup("#groups");
+    }
+
+    private static void groupAction(Stage stage, String id, String value) throws Exception {
+        fx(() -> {
+            var menu = (MenuButton) stage.getScene().lookup("#manageGroups");
+            menu.getItems().stream().filter(item -> id.equals(item.getId())).findFirst().orElseThrow().fire();
+            ((TextField) stage.getScene().lookup("#groupEntry")).setText(value);
+            ((Button) stage.getScene().lookup("#submitGroup")).fire();
+            return null;
+        });
+    }
+
+    private static String sharedGroup(Stage owner, String... members) throws Exception {
+        groupAction(owner, "newGroup", "Tripulação");
+        awaitFx(() -> groupSelector(owner).getValue() != null && "Tripulação".equals(groupSelector(owner).getValue().name())
+                && !owner.getScene().lookup("#composer").isDisabled());
+        for (var member : members) {
+            groupAction(owner, "newGroupMember", member);
+            awaitFx(() -> groupSelector(owner).getValue().members().contains(member));
+        }
+        return fx(() -> groupSelector(owner).getValue().channels().getFirst().id());
+    }
+
+    private static String channelId(Stage owner, String title) {
+        return groupSelector(owner).getValue().channels().stream().filter(c -> c.name().equals(title))
+                .map(DirectAccess.Channel::id).findFirst().orElseThrow();
+    }
+
+    private static void enterSharedGroup(Stage stage) throws Exception {
+        awaitFx(() -> groupSelector(stage).getItems().stream().anyMatch(g -> "Tripulação".equals(g.name())));
+        fx(() -> {
+            var groups = groupSelector(stage);
+            groups.getSelectionModel().select(groups.getItems().stream().filter(g -> "Tripulação".equals(g.name())).findFirst().orElseThrow());
+            return null;
+        });
+        awaitFx(() -> "Tripulação".equals(groupSelector(stage).getValue().name()) && !stage.getScene().lookup("#composer").isDisabled());
     }
 
     private static PixelBackdrop conversationBackdrop(Stage stage, String messagesId, PixelBackdrop.View expectedView) {
@@ -404,8 +447,8 @@ class ChatAppTest {
             Stage owner = loginForVoice(app, host.port(), "Pedro");
             try {
                 fx(() -> { ((Button) owner.getScene().lookup("#openDirectInbox")).fire(); return null; });
-                awaitFx(() -> privateWindow(owner) != null);
-                var inbox = fx(() -> privateWindow(owner));
+                awaitFx(() -> privateView(owner) != null);
+                var inbox = fx(() -> privateView(owner));
                 var background = fx(() -> conversationBackdrop(inbox, "#directMessages", PixelBackdrop.View.DIRECT));
                 if (WindowsTitleBar.animationsEnabled()) {
                     long before = fx(background::frameCount);
@@ -413,10 +456,10 @@ class ChatAppTest {
                 }
                 fx(() -> {
                     assertEquals(WindowsTitleBar.animationsEnabled(), background.isRunning());
-                    inbox.hide();
-                    assertFalse(background.isRunning(), "Fechar a janela do privado deve pausar a animação");
+                    ((Button) inbox.getScene().lookup("#directBack")).fire();
+                    assertFalse(background.isRunning(), "Voltar ao canal deve pausar a animação do privado");
                     ((Button) owner.getScene().lookup("#openDirectInbox")).fire();
-                    assertSame(inbox, privateWindow(owner));
+                    assertSame(inbox, privateView(owner));
                     assertEquals(WindowsTitleBar.animationsEnabled(), background.isRunning());
                     ((TextField) inbox.getScene().lookup("#directRecipient")).setText("@marina");
                     ((Button) inbox.getScene().lookup("#directSearch")).fire();
@@ -454,9 +497,10 @@ class ChatAppTest {
                         .anyMatch(item -> item instanceof DirectChat.Message dm && text.equals(dm.text())));
                 fx(() -> {
                     assertEquals("", ((TextArea) inbox.getScene().lookup("#directComposer")).getText());
+                    ((Button) inbox.getScene().lookup("#directBack")).fire();
                     assertFalse(((ListView<?>) owner.getScene().lookup("#messages")).getItems().toString().contains(text));
                     ((Button) owner.getScene().lookup("#signOut")).fire();
-                    assertNull(privateWindow(owner), "Sair da conta deve fechar o privado");
+                    assertNull(privateView(owner), "Sair da conta deve fechar o privado");
                     assertFalse(background.isRunning(), "A animação do privado deve parar ao sair da conta");
                     return null;
                 });
@@ -475,8 +519,8 @@ class ChatAppTest {
                 awaitFx(() -> owner.getScene().lookup("#openDirectInbox") instanceof Button button
                         && button.getText().contains("(1)"));
                 fx(() -> { ((Button) owner.getScene().lookup("#openDirectInbox")).fire(); return null; });
-                awaitFx(() -> privateWindow(owner) != null);
-                var inbox = fx(() -> privateWindow(owner));
+                awaitFx(() -> privateView(owner) != null);
+                var inbox = fx(() -> privateView(owner));
                 var scene = inbox.getScene();
                 awaitFx(() -> !((ListView<?>) scene.lookup("#directThreads")).getItems().isEmpty());
                 fx(() -> { ((ListView<?>) scene.lookup("#directThreads")).getSelectionModel().select(0); return null; });
@@ -522,14 +566,60 @@ class ChatAppTest {
     private static final class UiVoiceEngine implements VoiceEngine {
         private boolean muted;
         private boolean closed;
+        private Consumer<String> states;
 
         UiVoiceEngine(List<UiVoiceEngine> instances) { instances.add(this); }
 
         @Override public void start(VoiceConfig config, Consumer<String> signals,
-                                    Consumer<String> states) { states.accept("connected"); }
+                                    Consumer<String> states) { this.states = states; states.accept("connected"); }
         @Override public void signal(String payload) {}
         @Override public void setMuted(boolean muted) { this.muted = muted; }
         @Override public void close() { closed = true; }
+    }
+
+    @Test void groupCallConnectsThreeMembersAndClosesTracksOnMediaFailure() throws Exception {
+        var first = new ArrayList<UiVoiceEngine>();
+        var second = new ArrayList<UiVoiceEngine>();
+        var third = new ArrayList<UiVoiceEngine>();
+        try (var host = ChatServer.localAccounts(temporary.resolve("conference"), 0).start()) {
+            var appA = new ChatApp(() -> new UiVoiceEngine(first));
+            var appB = new ChatApp(() -> new UiVoiceEngine(second));
+            var appC = new ChatApp(() -> new UiVoiceEngine(third));
+            var a = loginForVoice(appA, host.port(), "Alice");
+            var b = loginForVoice(appB, host.port(), "Beto");
+            var c = loginForVoice(appC, host.port(), "Coral");
+            try {
+                assertFalse(fx(() -> a.getScene().lookup("#channelCall").isVisible()));
+                sharedGroup(a, "Beto", "Coral");
+                enterSharedGroup(b);
+                enterSharedGroup(c);
+                fx(() -> { ((Button) a.getScene().lookup("#channelCallAction")).fire(); return null; });
+                awaitFx(() -> a.getScene().lookup("#channelCallMute").isVisible());
+                fx(() -> {
+                    ((Button) a.getScene().lookup("#channelCallMute")).fire();
+                    ((Button) b.getScene().lookup("#channelCallAction")).fire();
+                    return null;
+                });
+                awaitFx(() -> first.size() == 1 && second.size() == 1);
+                fx(() -> { ((Button) c.getScene().lookup("#channelCallAction")).fire(); return null; });
+                awaitFx(() -> first.size() == 2 && second.size() == 2 && third.size() == 2);
+                fx(() -> {
+                    assertTrue(first.stream().allMatch(peer -> peer.muted));
+                    assertFalse(third.stream().anyMatch(peer -> peer.muted));
+                    third.getFirst().states.accept("mediaunavailable");
+                    return null;
+                });
+                awaitFx(() -> third.stream().allMatch(peer -> peer.closed)
+                        && first.stream().filter(peer -> !peer.closed).count() == 1);
+                fx(() -> {
+                    second.stream().filter(peer -> !peer.closed).findFirst().orElseThrow().states.accept("failed");
+                    return null;
+                });
+                awaitFx(() -> second.stream().allMatch(peer -> peer.closed) && first.stream().allMatch(peer -> peer.closed));
+            } finally {
+                fx(() -> { appA.stop(); appB.stop(); appC.stop(); a.close(); b.close(); c.close(); return null; });
+            }
+        }
     }
 
     @Test void screenControlsRequireConfirmationAndDisplayFramesUntilPeerStops() throws Exception {
@@ -682,8 +772,10 @@ class ChatAppTest {
             var alice = new ChatApp();
             var guest = new ChatApp();
             Stage sender = loginForVoice(alice, host.port(), "Marina");
-            Stage receiver = fx(() -> { var window = new Stage(); guest.start(window); return window; });
+            Stage receiver = loginForVoice(guest, host.port(), "Convidada");
             try {
+                sharedGroup(sender, "Convidada");
+                fx(() -> { ((Button) receiver.getScene().lookup("#signOut")).fire(); return null; });
                 fx(() -> {
                     ((TextField) sender.getScene().lookup("#channelName")).setText("amigos");
                     ((Button) sender.getScene().lookup("#createChannel")).fire();
@@ -694,7 +786,7 @@ class ChatAppTest {
                 fx(() -> {
                     ((Button) sender.getScene().lookup("#copyInvite")).fire();
                     var scene = receiver.getScene();
-                    ((ToggleButton) scene.lookup("#registerTab")).fire();
+                    ((ToggleButton) scene.lookup("#loginTab")).fire();
                     var password = (PasswordField) scene.lookup("#password");
                     var useInvite = (Button) scene.lookup("#pasteInvite");
                     var address = (TextField) ((TitledPane) scene.lookup("#serverOptions")).getContent().lookup("#server");
@@ -797,6 +889,9 @@ class ChatAppTest {
                 });
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
                 while (!fx(() -> stage.getScene().lookup("#composer") instanceof TextArea c && !c.isDisabled()) && System.nanoTime() < end) Thread.sleep(50);
+                String geral = sharedGroup(stage, "Pessoa");
+                peer.joinChannel(geral);
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "joined".equals(e.type()) && geral.equals(e.channel())));
                 fx(() -> {
                     var send = (Button) stage.getScene().lookup("#send");
                     assertNotNull(send); assertTrue(send.isDisabled());
@@ -834,30 +929,31 @@ class ChatAppTest {
                     assertFalse(((ListView<?>) stage.getScene().lookup("#messages")).getItems().toString().contains("Resposta recebida!"), "Trocar canal limpa histórico anterior");
                     return null;
                 });
+                String porto = fx(() -> channelId(stage, "porto"));
                 String ref = events.stream().filter(e -> toWithdraw.equals(e.id()) && "message".equals(e.type()))
                         .map(Event::session).findFirst().orElseThrow();
-                peer.deleteMessage(ref, "geral");
+                peer.deleteMessage(ref, geral);
                 ChatConnectionTest.await(() -> events.stream().anyMatch(e -> ref.equals(e.id()) && "deleted".equals(e.type())));
-                peer.joinChannel("porto");
-                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "joined".equals(e.type()) && "porto".equals(e.channel())));
+                peer.joinChannel(porto);
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "joined".equals(e.type()) && porto.equals(e.channel())));
                 peer.send("Bem-vindo a bordo. Vamos conversar? ⛵");
                 boolean channelReceived = false;
                 while (!channelReceived && System.nanoTime() < channelEnd) {
                     channelReceived = fx(() -> ((ListView<?>) stage.getScene().lookup("#messages")).getItems().toString().contains("Bem-vindo a bordo")); Thread.sleep(30);
                 }
                 assertTrue(channelReceived);
-                fx(() -> { ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("geral"); return null; });
+                fx(() -> { ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select(geral); return null; });
                 awaitFx(() -> "#geral".equals(((Label) stage.getScene().lookup("#channelHeading")).getText()));
                 awaitFx(() -> !((ListView<?>) stage.getScene().lookup("#messages")).getItems().toString()
                         .contains("Mensagem de retirada no outro canal"));
                 fx(() -> {
                     assertEquals("Rascunho no geral", ((TextArea) stage.getScene().lookup("#composer")).getText());
                     assertTrue(((ListView<?>) stage.getScene().lookup("#messages")).getItems().toString().contains("Resposta recebida!"));
-                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("porto"); return null;
+                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select(porto); return null;
                 });
                 awaitFx(() -> "#porto".equals(((Label) stage.getScene().lookup("#channelHeading")).getText()));
                 assertEquals(List.of(greeting), events.stream().filter(e -> "message".equals(e.type())
-                        && "TesteUI".equals(e.name()) && "geral".equals(e.channel())).map(Event::text).toList());
+                        && "TesteUI".equals(e.name()) && geral.equals(e.channel())).map(Event::text).toList());
                 fx(() -> {
                     var editor = (TextArea) stage.getScene().lookup("#composer");
                     editor.setText("Tudo certo por aqui. Mar tranquilo! 🌊");
@@ -888,7 +984,7 @@ class ChatAppTest {
                 // Feed deterministic server events to exercise the real virtualized list and recovery controls.
                 fx(() -> {
                     var handler = ChatApp.class.getDeclaredMethod("onEvent", Event.class); handler.setAccessible(true);
-                    for (int i = 0; i < 40; i++) handler.invoke(app, new Event("message", "scroll-" + i, "Pessoa", "Mensagem de leitura " + i, null, null, null, null, "porto"));
+                    for (int i = 0; i < 40; i++) handler.invoke(app, new Event("message", "scroll-" + i, "Pessoa", "Mensagem de leitura " + i, null, null, null, null, porto));
                     return null;
                 });
                 fx(() -> {
@@ -898,11 +994,11 @@ class ChatAppTest {
                 });
                 fx(() -> {
                     var handler = ChatApp.class.getDeclaredMethod("onEvent", Event.class); handler.setAccessible(true);
-                    handler.invoke(app, new Event("message", "scroll-new", "Pessoa", "Mensagem nova enquanto leio acima", null, null, null, null, "porto"));
+                    handler.invoke(app, new Event("message", "scroll-new", "Pessoa", "Mensagem nova enquanto leio acima", null, null, null, null, porto));
                     assertTrue(stage.getScene().lookup("#newMessages").isVisible(), "Avisar sem arrastar a leitura");
                     ((Button) stage.getScene().lookup("#newMessages")).fire();
-                    handler.invoke(app, new Event("pending", "recover-test", "TesteUI", "Texto recuperável", null, null, null, null, "porto"));
-                    handler.invoke(app, new Event("error", "recover-test", null, "Não enviada", null, null, null, null, "porto"));
+                    handler.invoke(app, new Event("pending", "recover-test", "TesteUI", "Texto recuperável", null, null, null, null, porto));
+                    handler.invoke(app, new Event("error", "recover-test", null, "Não enviada", null, null, null, null, porto));
                     return null;
                 });
                 fx(() -> {
@@ -969,6 +1065,9 @@ class ChatAppTest {
             });
             try {
                 awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled());
+                String shared = sharedGroup(stage, "Veleiro");
+                peer.joinChannel(shared);
+                ChatConnectionTest.await(() -> received.stream().anyMatch(e -> "joined".equals(e.type()) && shared.equals(e.channel())));
                 String first = peer.send("Conversa na praia");
                 peer.send("Foto da PRAIA amanhã");
                 var scene = stage.getScene();
@@ -1005,7 +1104,7 @@ class ChatAppTest {
                 });
                 var reference = received.stream().filter(e -> first.equals(e.id()) && "message".equals(e.type()))
                         .map(Event::session).findFirst().orElseThrow();
-                peer.deleteMessage(reference, "geral");
+                peer.deleteMessage(reference, shared);
                 awaitFx(() -> "1 de 1".equals(((Label) scene.lookup("#searchCount")).getText()));
                 fx(() -> {
                     ((TextField) scene.lookup("#channelName")).setText("ilha");
@@ -1065,6 +1164,9 @@ class ChatAppTest {
             var stage = loginForVoice(app, host.port(), "Teo");
             try {
                 ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "welcome".equals(e.type())));
+                String shared = sharedGroup(stage, "Marina");
+                peer.joinChannel(shared);
+                ChatConnectionTest.await(() -> events.stream().anyMatch(e -> "joined".equals(e.type()) && shared.equals(e.channel())));
                 String text = "O encontro na praia está marcado para as oito? 🌊\n"
                         + "Eu passo primeiro na padaria para buscar café e depois encontro vocês no calçadão.";
                 String excerpt = "O encontro na praia está marcado para as oito? 🌊 Eu passo primeiro na padaria para buscar café e de…";
@@ -1099,7 +1201,7 @@ class ChatAppTest {
                 fx(() -> {
                     assertFalse(stage.getScene().lookup("#replyPreview").isManaged());
                     assertEquals("", ((TextArea) stage.getScene().lookup("#composer")).getText());
-                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("geral");
+                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select(shared);
                     return null;
                 });
                 awaitFx(() -> "#geral".equals(((Label) stage.getScene().lookup("#channelHeading")).getText())
@@ -1185,7 +1287,9 @@ class ChatAppTest {
                 awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled()
                         && "#geral".equals(((Label) stage.getScene().lookup("#channelHeading")).getText()));
                 fx(() -> {
-                    ((ListView<String>) stage.getScene().lookup("#channels")).getSelectionModel().select("porto");
+                    assertEquals(1, groupSelector(stage).getValue().channels().size());
+                    ((TextField) stage.getScene().lookup("#channelName")).setText("porto");
+                    ((Button) stage.getScene().lookup("#createChannel")).fire();
                     return null;
                 });
                 awaitFx(() -> "#porto".equals(((Label) stage.getScene().lookup("#channelHeading")).getText())
@@ -1201,7 +1305,7 @@ class ChatAppTest {
         }
     }
 
-    @Test void returningAccountCanRetryWrongPasswordAndSharePublicInvite() throws Exception {
+    @Test void returningAccountCanRetryWrongPasswordAndShareGroupInvite() throws Exception {
         try (var host = ChatServer.localAccounts(temporary.resolve("accounts.db"), 0).start();
              var accounts = new AccountAccess()) {
             String address = "ws://localhost:" + host.port();
@@ -1218,7 +1322,9 @@ class ChatAppTest {
                     fillAccount(stage, "marinheiro", PASSWORD, host.port(), false);
                     return null;
                 });
-                awaitFx(() -> stage.getScene().lookup("#send") != null);
+                awaitFx(() -> stage.getScene().lookup("#composer") instanceof TextArea composer && !composer.isDisabled());
+                assertTrue(fx(() -> stage.getScene().lookup("#copyInvite").isDisabled()));
+                sharedGroup(stage);
                 fx(() -> {
                     ((Button) stage.getScene().lookup("#copyInvite")).fire();
                     String invite = javafx.scene.input.Clipboard.getSystemClipboard().getString();

@@ -1,8 +1,8 @@
 # Wavecove Web
 
-O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Escolha um canal na lateral ou use **Criar canal**. A lista de participantes mostra quem está naquele canal. No celular, toque em **Canais de texto** ou **Participantes** para abrir a lista correspondente. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
+O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Cada conta tem seu espaço pessoal. Crie um grupo, adicione membros e organize os assuntos em canais. A lista de participantes mostra quem está naquele canal. No celular, toque em **Canais de texto** ou **Participantes** para abrir a lista correspondente. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
 
-Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Chamadas de voz, anexos em canais e compartilhamento de tela ficam disponíveis pelo aplicativo para Windows.
+Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Use a chamada do canal para conversar por voz com até seis membros. O aplicativo para Windows também oferece anexos nos canais e compartilhamento de tela em chamadas individuais.
 
 ## Sala da Cachoeira sem conta
 
@@ -30,7 +30,7 @@ Abra **http://127.0.0.1:8080/**. O script usa a interface de loopback por padrã
 | Contas | O servidor usa PBKDF2 com sal por conta e limita tentativas de acesso. A aba mantém o token em memória. Recarregar a página exige novo login. No navegador, a autenticação exige HTTPS ou HTTP local. |
 | Canais | O servidor transmite mensagens aos participantes conectados. O navegador mantém até 500 mensagens recebidas por canal e os rascunhos durante a sessão. Uma pessoa que acaba de entrar não recebe uma transcrição anterior. |
 | Conversas privadas | As mensagens entre contas ficam no banco. A entrega offline e o histórico dependem desse banco. A Sala da Cachoeira conecta duas pessoas online, no navegador ou no Windows, e descarta a conversa ao encerrar. |
-| Capacidade | O chat público admite até 64 conexões e 20 canais por instância. As salas anônimas usam um limite separado de 32 pares. Presença, canais e sessões ficam em memória. Reiniciar o processo interrompe as conexões, e duas réplicas independentes teriam listas diferentes. |
+| Capacidade | O chat admite até 64 conexões por instância. As salas anônimas usam um limite separado de 32 pares. Grupos, canais e membros ficam no banco. Presença e sessões ficam em memória. Reiniciar o processo interrompe as conexões, e duas réplicas independentes teriam listas diferentes. |
 | Escala das privadas | O histórico é paginado de 50 em 50 mensagens. O servidor monta o catálogo completo de conversas de uma conta antes de comparar o ETag. O custo cresce com a quantidade de contatos. Paginar esse catálogo é a prioridade antes de expandir para contas com muitos contatos. |
 | Acessibilidade e interface | O site usa rótulos de campos, navegação por teclado, aviso de conexão e layout compacto. Textos e mensagens usam fonte de leitura contínua. A arte pixelada fica fora do conteúdo lido por leitores de tela. |
 | Operação | A rota de saúde informa que o processo atende HTTP. Login, escrita no banco e entrega via WebSocket exigem verificações funcionais próprias. O Render usa publicação manual neste serviço. |

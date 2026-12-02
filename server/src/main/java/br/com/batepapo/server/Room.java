@@ -45,6 +45,8 @@ final class Room {
 
     private final byte[] accessCode;
     private final AccountSessions accountSessions;
+    private final GroupStore groups;
+    private final ChannelCall<Member> conferences;
     private final TurnCredentialsProvider turn;
     private final LongSupplier clock;
     private final Map<UUID, Call> calls = new LinkedHashMap<>();
@@ -63,13 +65,14 @@ final class Room {
     private static final class Member {
         final Transport transport;
         final long connected;
-        long seen, ping, window, nextInvite;
+        long seen, ping, window, nextInvite, nextConference;
         int frames, commands, messages, signals, signalBytes;
         String name, resume, channel;
         String accountToken;
+        List<String> authorizedChannels = List.of();
         String attachmentSession;
         long channelRevision, nextUpload;
-        boolean supportsChannels, supportsVoice;
+        boolean supportsChannels, supportsVoice, supportsConference;
         boolean supportsScreen;
         boolean supportsDelete;
         Call call;
@@ -78,7 +81,7 @@ final class Room {
         Member(Transport transport, long now) {
             this.transport = transport;
             nextUpload = now;
-            connected = seen = ping = window = nextInvite = now;
+            connected = seen = ping = window = nextInvite = nextConference = now;
         }
     }
 
@@ -110,7 +113,13 @@ final class Room {
     }
 
     Room(String token, TurnCredentialsProvider turn, LongSupplier clock, AccountSessions sessions) {
+        this(token, turn, clock, sessions, null);
+    }
+
+    Room(String token, TurnCredentialsProvider turn, LongSupplier clock, AccountSessions sessions, GroupStore groups) {
         accountSessions = sessions;
+        this.groups = groups;
+        conferences = new ChannelCall<>(this, turn, m -> m.name, m -> m.channel, this::send, this::broadcast);
         if (sessions == null) {
             if (token == null || token.length() < 24 || token.length() > 128 || token.isBlank())
                 throw new IllegalArgumentException("CHAT_ACCESS_TOKEN deve ter entre 24 e 128 caracteres aleatórios.");
@@ -130,14 +139,14 @@ final class Room {
     }
 
     void receive(String id, String json) {
-        Call accepted;
+        Runnable pending;
         synchronized (this) {
-            accepted = receiveLocked(id, json);
+            pending = receiveLocked(id, json);
         }
-        if (accepted != null) prepareCall(accepted);
+        if (pending != null) pending.run();
     }
 
-    private Call receiveLocked(String id, String json) {
+    private Runnable receiveLocked(String id, String json) {
         Member member = members.get(id);
         if (member == null || shuttingDown) return null;
         long now = clock.getAsLong();
@@ -145,7 +154,7 @@ final class Room {
             member.window = now;
             member.frames = member.commands = member.messages = member.signals = member.signalBytes = 0;
         }
-        int frameLimit = member.supportsVoice ? VOICE_FRAMES_PER_SECOND : FRAMES_PER_SECOND;
+        int frameLimit = member.supportsVoice || member.supportsConference ? VOICE_FRAMES_PER_SECOND : FRAMES_PER_SECOND;
         if (++member.frames > frameLimit) {
             frameLimitReached(id, member);
             return null;
@@ -156,27 +165,104 @@ final class Room {
             if (allowCommand(id, member)) error(member, "invalid", ex.getMessage());
             return null;
         }
-        if (!event.type().equals("callsignal") && !allowCommand(id, member)) return null;
+        if (!event.type().equals("callsignal") && !event.type().equals("confsignal") && !allowCommand(id, member)) return null;
         member.seen = now;
         if (member.name == null) {
+            if (groups != null && event.type().equals("hello")) {
+                String owner = accountSessions.owner(event.token());
+                if (owner != null && owner.equalsIgnoreCase(event.name()))
+                    return () -> loadChannels(id, member, owner, event, true);
+            }
             authenticate(id, member, event);
+            return null;
+        }
+        if (member.accountToken != null && !member.name.equals(accountSessions.owner(member.accountToken))) {
+            error(member, "auth", "Sua sessão expirou. Entre novamente.");
+            kick(id);
             return null;
         }
         switch (event.type()) {
             case "pong" -> { }
             case "message" -> message(member, event);
             case "delete" -> deleteMessage(member, event);
-            case "create", "join" -> changeChannel(id, member, event);
+            case "create", "join" -> {
+                if (groups != null && "join".equals(event.type()) && member.supportsChannels
+                        && validId(event.id()) && requestedChannel(event.channel()) != null
+                        && !member.authorizedChannels.contains(requestedChannel(event.channel()))) {
+                    return () -> loadChannels(id, member, member.name, event, false);
+                }
+                changeChannel(id, member, event);
+            }
             case "callinvite", "callaccept", "callreject", "callend", "callsignal", "callconnected" -> {
-                return voiceCommand(member, event, now);
+                var call = voiceCommand(member, event, now);
+                if (call != null) return () -> prepareCall(call);
+            }
+            case "confjoin", "confleave", "confsignal" -> {
+                if (groups == null || !member.supportsConference || member.call != null || !member.channel.equals(event.channel())) {
+                    send(member, new Event("conferror", event.id(), null, "Chamada indisponível neste canal.", null, null, null, null, member.channel));
+                    return null;
+                }
+                if (event.type().equals("confjoin")) {
+                    if (now - member.nextConference < 0) {
+                        send(member, new Event("conferror", event.id(), null, "Aguarde um instante antes de entrar novamente.", null, null, null, null, member.channel));
+                        return null;
+                    }
+                    member.nextConference = now + INVITE_INTERVAL;
+                }
+                if (event.type().equals("confsignal")) {
+                    int bytes = event.text() == null ? 0 : event.text().getBytes(StandardCharsets.UTF_8).length;
+                    if (++member.signals > VOICE_FRAMES_PER_SECOND || bytes > MAX_SIGNAL_BYTES
+                            || bytes > 256 * 1024 - member.signalBytes || !validSignal(event.text())) {
+                        send(member, new Event("conferror", event.id(), null, "Dados da chamada inválidos ou em excesso.", null, null, null, null, member.channel));
+                        return null;
+                    }
+                    member.signalBytes += bytes;
+                }
+                conferences.command(member, event);
             }
             default -> error(member, "invalid", "Evento não permitido.");
         }
         return null;
     }
 
+    // Fetch durable membership outside the room monitor. Recheck socket identity and the bearer after I/O.
+    private void loadChannels(String id, Member member, String owner, Event event, boolean signingIn) {
+        final List<String> channels;
+        try { channels = groups.channels(owner); }
+        catch (java.sql.SQLException ex) {
+            synchronized (this) {
+                if (members.get(id) != member) return;
+                error(member, signingIn ? "unavailable" : event.id(), "Grupos indisponíveis. Tente novamente.");
+                if (signingIn) kick(id);
+            }
+            return;
+        }
+        synchronized (this) {
+            if (members.get(id) != member || signingIn != (member.name == null)) return;
+            if (!owner.equals(accountSessions.owner(signingIn ? event.token() : member.accountToken))) {
+                error(member, "auth", "Sua sessão expirou. Entre novamente.");
+                kick(id);
+                return;
+            }
+            member.authorizedChannels = channels;
+            if (signingIn) authenticate(id, member, event);
+            else changeChannel(id, member, event);
+        }
+    }
+
+    synchronized void groupsChanged(GroupStore.Group group) {
+        for (var member : List.copyOf(members.values())) {
+            if (member.name == null || !group.members().contains(member.name) || !member.supportsChannels) continue;
+            var authorized = new LinkedHashSet<>(member.authorizedChannels);
+            for (var channel : group.channels()) authorized.add(channel.id());
+            member.authorizedChannels = List.copyOf(authorized);
+            send(member, catalog(member));
+            send(member, Event.of("groupschanged", null));
+        }
+    }
+
     private boolean allowCommand(String id, Member member) {
-        if (!member.supportsVoice || ++member.commands <= FRAMES_PER_SECOND) return true;
+        if ((!member.supportsVoice && !member.supportsConference) || ++member.commands <= FRAMES_PER_SECOND) return true;
         frameLimitReached(id, member);
         return false;
     }
@@ -315,6 +401,7 @@ final class Room {
             member.resume = old.resume;
             member.nextInvite = old.nextInvite;
             members.remove(existing.get().getKey());
+            conferences.leave(old);
             endCall(old.call, "A sessão de um participante foi substituída.", old);
             old.transport.close();
         } else member.resume = UUID.randomUUID().toString();
@@ -323,14 +410,17 @@ final class Room {
         member.supportsDelete = accountSessions != null && member.supportsChannels && event.users() != null
                 && event.users().contains(Protocol.DELETE_CAPABILITY);
         member.supportsVoice = member.supportsChannels && VOICE_CAPABILITY.equals(event.text());
+        member.supportsConference = member.supportsVoice || member.supportsChannels && event.users() != null
+                && event.users().contains("conference-v1");
         member.supportsScreen = member.supportsVoice && event.users() != null
                 && event.users().contains(VoiceConfig.SCREEN_CAPABILITY);
-        member.channel = DEFAULT_CHANNEL;
+        member.channel = groups == null ? DEFAULT_CHANNEL : member.authorizedChannels.getFirst();
         String welcomeText = "Você entrou na sala.";
         if (member.supportsChannels && event.channel() != null) {
             String requested = requestedChannel(event.channel());
-            if (channels.contains(requested)) member.channel = requested;
-            else welcomeText = "O canal solicitado não está disponível. Você entrou em geral.";
+            if (requested != null && channelVisible(member, requested)) member.channel = requested;
+            else welcomeText = groups == null ? "O canal solicitado não está disponível. Você entrou em geral."
+                    : "O canal solicitado não está disponível. Você entrou no seu espaço pessoal.";
         }
         member.name = name;
         send(member, new Event("welcome", null, name, welcomeText, null, member.resume, null, Instant.now().toString(),
@@ -339,7 +429,8 @@ final class Room {
             announce(previousChannel, name + " saiu da sala.");
         if (members.get(id) != member) return;
         sendRetained(member);
-        if (member.supportsChannels) send(member, catalog());
+        if (member.supportsChannels) send(member, catalog(member));
+        if (groups != null && member.supportsConference) send(member, conferences.roster(member.channel));
         if (members.get(id) == member && member.supportsVoice) {
             send(member, new Event("voice", turn == null ? "unavailable" : "ready", null,
                     turn == null ? "O servidor ainda não está configurado para chamadas de voz." : "Chamadas de voz disponíveis.",
@@ -368,21 +459,24 @@ final class Room {
 
         boolean create = event.type().equals("create");
         if (create) {
+            if (groups != null) { error(member, requestId, "Crie canais pelo menu do grupo."); return; }
             if (channels.contains(channel)) { error(member, requestId, "Este canal já existe."); return; }
             if (channels.size() >= MAX_CHANNELS) { error(member, requestId, "O servidor atingiu o limite de canais."); return; }
             channels.add(channel);
-        } else if (!channels.contains(channel)) {
-            error(member, requestId, "Este canal não existe."); return;
+        } else if (!channelVisible(member, channel)) {
+            error(member, requestId, groups == null ? "Este canal não existe." : "Você não tem acesso a este canal."); return;
         }
 
         String previousChannel = member.channel;
         member.channelRevision++;
+        if (!previousChannel.equals(channel)) conferences.leave(member);
         member.channel = channel;
         if (!previousChannel.equals(channel))
             endCall(member.call, "Um participante mudou de canal.", null);
         if (members.get(id) != member) return;
         send(member, new Event("joined", requestId, null, null, null, null, null, null, channel));
         sendRetained(member);
+        if (groups != null && member.supportsConference) send(member, conferences.roster(channel));
         if (previousChannel.equals(channel)) {
             presence(channel);
             return;
@@ -390,7 +484,7 @@ final class Room {
         announce(previousChannel, member.name + " saiu da sala.");
         if (members.get(id) == member && channel.equals(member.channel))
             announce(channel, member.name + " entrou na sala.");
-        if (create) broadcast(catalog());
+        if (create) broadcast(catalog(member));
     }
 
     private Call voiceCommand(Member member, Event event, long now) {
@@ -485,7 +579,7 @@ final class Room {
             callError(caller, id, name, "Este participante não está disponível para chamadas de voz.");
             return;
         }
-        if (caller.call != null || callee.call != null) {
+        if (caller.call != null || callee.call != null || conferences.contains(caller) || conferences.contains(callee)) {
             callError(caller, id, callee.name, "Um dos participantes já está em chamada.");
             return;
         }
@@ -599,8 +693,13 @@ final class Room {
         send(member, new Event("callerror", id.toString(), peer, text, null, null, null, null, member.channel));
     }
 
-    private Event catalog() {
-        return new Event("channels", null, null, null, null, null, List.copyOf(channels), null);
+    private boolean channelVisible(Member member, String channel) {
+        return groups == null ? channels.contains(channel) : member.authorizedChannels.contains(channel);
+    }
+
+    private Event catalog(Member member) {
+        return new Event("channels", null, null, null, null, null,
+                groups == null ? List.copyOf(channels) : member.authorizedChannels, null);
     }
 
     private void send(Member member, Event event) {
@@ -631,7 +730,7 @@ final class Room {
         String previousJson = hasReference
                 ? Protocol.encode(new Event(event.type(), event.id(), event.name(), event.text(),
                         event.token(), null, event.users(), event.time(), channel)) : currentJson;
-        String legacyJson = DEFAULT_CHANNEL.equals(channel)
+        String legacyJson = (DEFAULT_CHANNEL.equals(channel) || groups != null)
                 ? Protocol.encode(new Event(event.type(), event.id(), event.name(), event.text(),
                         event.token(), hasReference ? null : event.session(), event.users(), event.time()))
                 : null;
@@ -660,6 +759,7 @@ final class Room {
     synchronized void remove(String id) {
         var removed = members.remove(id);
         if (removed != null && removed.name != null) {
+            conferences.leave(removed);
             endCall(removed.call, "Um participante perdeu a conexão.", removed);
             if (!shuttingDown) announce(removed.channel, removed.name + " saiu da sala.");
         }
@@ -700,6 +800,9 @@ final class Room {
         published.clear();
         attachmentBytes = 0;
         for (Call call : List.copyOf(calls.values())) endCall(call, "Servidor encerrando.", null);
-        for (var m : closing) m.transport.close();
+        for (var m : closing) {
+            conferences.leave(m);
+            m.transport.close();
+        }
     }
 }

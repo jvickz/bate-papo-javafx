@@ -37,6 +37,7 @@ public final class ChatApp extends Application {
     private static final Image APP_ICON = new Image(Objects.requireNonNull(
             ChatApp.class.getResource("/wavecove.png")).toExternalForm());
 
+    private final BorderPane shell = new BorderPane();
     private final BorderPane content = new BorderPane();
     private final Label status = label("Desconectado", "pill");
     private final Label error = label("", "error");
@@ -97,6 +98,10 @@ public final class ChatApp extends Application {
     private final Button copyInvite = new Button("Convidar pessoa");
     private final Button inboxButton = new Button("Conversas privadas");
     private DirectInbox directInbox;
+    private DirectAccess accountData;
+    private final GroupNavigation groupNav = new GroupNavigation(this::joinChannel, this::renderGroup);
+    private boolean creatingChannel;
+    private ScrollPane navigation;
     private SecretRoomWindow secretRoom;
     private final Button pasteInvite = new Button("Colar convite");
     private final Label inviteDestination = label("", "connection-note");
@@ -112,22 +117,18 @@ public final class ChatApp extends Application {
     private int unread;
     private long checkEpoch;
     private boolean stopped;
+    private final ConferencePanel conference;
     private final VoicePanel voicePanel = new VoicePanel();
     private final VoiceController voice;
     private VBox sidebar;
 
 
     public ChatApp() {
-        this(new Supplier<>() {
-            private VoiceEngine engine;
-            @Override public VoiceEngine get() {
-                if (engine == null) engine = new NativeVoiceEngine();
-                return engine;
-            }
-        });
+        this(NativeVoiceEngine::new);
     }
 
     ChatApp(Supplier<VoiceEngine> engines) {
+        conference = new ConferencePanel(event -> connection.conference(event), engines);
         voice = new VoiceController(event -> {
             if (connection == null) throw new IllegalStateException();
             connection.voice(event);
@@ -201,7 +202,13 @@ public final class ChatApp extends Application {
                 voice.participant(myName, next));
 
         sidebar = sidebar();
-        var shell = new BorderPane(); shell.setLeft(sidebar); shell.setCenter(content);
+        navigation = new ScrollPane(sidebar);
+        navigation.setFitToWidth(true);
+        navigation.setFitToHeight(true);
+        navigation.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        navigation.setPrefWidth(231);
+        navigation.getStyleClass().add("group-navigation");
+        shell.setLeft(navigation); shell.setCenter(content);
         shell.getStyleClass().add("terminal-shell");
         var root = new StackPane(shell);
         content.setCenter(backdropSurface);
@@ -219,7 +226,17 @@ public final class ChatApp extends Application {
         buildAccountScreen(); showLogin();
         var scene = new Scene(root, 1080, 760); scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/chat.css")).toExternalForm());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (!inRoom) return;
+            if (event.getCode() == KeyCode.ESCAPE && secretRoom != null) {
+                returnFromSecret();
+                event.consume();
+                return;
+            }
+            if (event.getCode() == KeyCode.ESCAPE && directInbox != null && shell.getCenter() == directInbox.view()) {
+                showChannel();
+                event.consume();
+                return;
+            }
+            if (!inRoom || shell.getCenter() != content) return;
             if (event.isShortcutDown() && event.getCode() == KeyCode.F) {
                 search.open();
                 event.consume();
@@ -231,6 +248,7 @@ public final class ChatApp extends Application {
         stage.getIcons().add(APP_ICON);
         stage.setScene(scene); stage.setTitle(APP_NAME); stage.setMinWidth(900); stage.setMinHeight(720);
         stage.iconifiedProperty().addListener((o, before, after) -> refreshMotion());
+        stage.focusedProperty().addListener((o, before, focused) -> { if (focused && directInbox != null) directInbox.refreshVisibility(); });
         stage.showingProperty().addListener((o, before, after) -> refreshMotion());
         stage.setOnCloseRequest(e -> stop()); stage.show();
         WindowsTitleBar.apply(stage);
@@ -248,8 +266,8 @@ public final class ChatApp extends Application {
 
     private void showRoomControls(boolean visible) {
         if (!visible) search.reset();
-        sidebar.setVisible(visible);
-        sidebar.setManaged(visible);
+        navigation.setVisible(visible);
+        navigation.setManaged(visible);
         content.setTop(visible ? roomHeader : null);
     }
 
@@ -279,23 +297,15 @@ public final class ChatApp extends Application {
         channels.setPrefHeight(116); channels.setMinHeight(68); channels.setDisable(true);
         channels.setPlaceholder(label("Entre para ver canais", "muted"));
         channels.setCellFactory(list -> new ListCell<>() {
-            @Override protected void updateItem(String value, boolean empty) { super.updateItem(value, empty); setText(empty || value == null ? null : "# " + value); }
+            @Override protected void updateItem(String value, boolean empty) { super.updateItem(value, empty); setText(empty || value == null ? null : "# " + groupNav.title(value)); }
         });
         channels.getSelectionModel().selectedItemProperty().addListener((o, before, next) -> {
-            if (!updatingChannels && next != null && !next.equals(currentChannel) && online) {
-                try {
-                    connection.joinChannel(next);
-                    voice.connection(false, true);
-                } catch (IllegalArgumentException | IllegalStateException ex) {
-                    hint.setText(ex.getMessage());
-                    selectCurrentChannel();
-                }
-            }
+            if (!updatingChannels && next != null && online) joinChannel(next);
         });
         channelName.setId("channelName"); channelName.setPromptText("novo-canal"); channelName.getStyleClass().add("channel-name");
         channelName.setAccessibleText("Nome do novo canal"); channelName.setDisable(true);
         createChannel.setId("createChannel"); createChannel.getStyleClass().add("create-channel"); createChannel.setDisable(true);
-        createChannel.setAccessibleText("Criar canal"); createChannel.setTooltip(new Tooltip("Criar canal e entrar. Use 2–24 letras, números ou hífens."));
+        createChannel.setAccessibleText("Criar canal"); createChannel.setTooltip(new Tooltip("Criar um canal neste grupo."));
         createChannel.setOnAction(e -> createChannel()); channelName.setOnAction(e -> createChannel());
         var createRow = new HBox(6, channelName, createChannel); createRow.getStyleClass().add("channel-create-row"); HBox.setHgrow(channelName, Priority.ALWAYS);
         var spacer = new Region(); VBox.setVgrow(spacer, Priority.ALWAYS);
@@ -321,21 +331,76 @@ public final class ChatApp extends Application {
         addFriend.getStyleClass().add("secondary-button");
         addFriend.setMaxWidth(Double.MAX_VALUE);
         addFriend.setOnAction(e -> {
-            if (directInbox != null) directInbox.openFriendSearch();
+            if (directInbox != null) {
+                openDirect(null);
+                directInbox.focusFriendSearch();
+            }
         });
-        var card = new ParticipantCard(participants, composer, this::openDirect, () -> myName);
-        var box = new VBox(12, brand("brand", 24), profileButton, inboxButton, addFriend, label("CANAIS", "eyebrow"), channels, createRow,
+        var card = new ParticipantCard(participants, composer, this::openDirect, this::showChannel, () -> myName);
+        var box = new VBox(12, brand("brand", 24), profileButton, inboxButton, addFriend, groupNav, label("CANAIS", "eyebrow"), channels, createRow,
                 peopleCount, participants, card, spacer, copyInvite, sessionActions);
         box.getStyleClass().add("sidebar"); box.setPrefWidth(224); return box;
     }
-    private void createChannel() {
-        if (connection == null || !online) return;
+    private void joinChannel(String destination) {
+        if (!online || connection == null) return;
+        showChannel();
+        if (destination.equals(currentChannel)) return;
         try {
-            connection.createChannel(channelName.getText());
+            connection.joinChannel(destination);
             voice.connection(false, true);
-            hint.setText("");
+            conference.disconnect();
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            hint.setText(ex.getMessage());
+            selectCurrentChannel();
         }
-        catch (IllegalArgumentException | IllegalStateException ex) { hint.setText(ex.getMessage()); }
+    }
+
+    private void createChannel() {
+        if (creatingChannel || !online || !groupNav.canCreateChannel()) return;
+        var group = groupNav.current();
+        String name = channelName.getText().strip();
+        if (name.isEmpty()) { channelName.requestFocus(); return; }
+        var origin = accountData;
+        creatingChannel = true;
+        showChannel();
+        renderGroup();
+        origin.createChannel(group.id(), name).whenComplete((saved, error) -> Platform.runLater(() -> {
+            if (accountData != origin) return;
+            creatingChannel = false;
+            renderGroup();
+            if (error != null) { hint.setText(GroupNavigation.reason(error)); return; }
+            groupNav.refresh();
+            if (online && groupNav.current() != null && group.id().equals(groupNav.current().id())) joinChannel(saved.id());
+        }));
+    }
+
+    private void renderGroup() {
+        var group = groupNav.current();
+        var ids = group == null ? List.<String>of() : group.channels().stream().map(DirectAccess.Channel::id).toList();
+        updatingChannels = true;
+        try {
+            if (!ids.equals(channels.getItems())) channels.getItems().setAll(ids);
+            channels.getSelectionModel().select(currentChannel);
+            channels.refresh();
+        } finally { updatingChannels = false; }
+        String name = groupNav.title(currentChannel);
+        channelHeading.setText("#" + name);
+        channelHeading.setTooltip(new Tooltip("#" + name));
+        composer.setPromptText("Mensagem para #" + name);
+        composer.setAccessibleText("Mensagem para o canal #" + name);
+        boolean editable = online && group != null && !creatingChannel && groupNav.canCreateChannel();
+        createChannel.setDisable(!editable);
+        channelName.setDisable(!editable);
+        channels.setDisable(!online || group == null);
+        copyInvite.setDisable(!online || group == null || group.personal());
+        composer.setDisable(!online || group == null);
+        refreshSend();
+        refreshAttachmentButton();
+        conference.context(currentChannel, online && group != null && !group.personal());
+        var count = participants.getItems().size();
+        String description = group == null ? "Carregando grupo…" : group.personal() ? "Espaço pessoal · só você" :
+                group.name() + " · " + count + (count == 1 ? " pessoa online" : " pessoas online");
+        conversationInfo.setText(description);
     }
     private void selectCurrentChannel() {
         updatingChannels = true;
@@ -355,10 +420,9 @@ public final class ChatApp extends Application {
             while (channelHistory.size() > 19) { String oldest = channelHistory.keySet().iterator().next(); channelHistory.remove(oldest); drafts.remove(oldest); }
             participants.getItems().clear(); jumpToLatest();
         }
-        currentChannel = next; channelHeading.setText("#" + next); channelHeading.setTooltip(new Tooltip("#" + next));
-        composer.setPromptText("Mensagem para #" + next);
-        composer.setAccessibleText("Mensagem para o canal público #" + next);
-        selectCurrentChannel();
+        currentChannel = next;
+        groupNav.confirm(next);
+        renderGroup();
     }
     private ScrollPane accountScreen;
 
@@ -400,6 +464,7 @@ public final class ChatApp extends Application {
         inviteDestination.managedProperty().bind(inviteDestination.textProperty().isNotEmpty());
         inviteDestination.visibleProperty().bind(inviteDestination.managedProperty());
         var anonymous = new Button("Sala anônima");
+        anonymous.disableProperty().bind(join.disableProperty());
         anonymous.setId("openSecretRoom");
         anonymous.getStyleClass().add("secret-entry");
         anonymous.setMaxWidth(Double.MAX_VALUE);
@@ -441,6 +506,8 @@ public final class ChatApp extends Application {
     }
 
     private void showLogin() {
+        shell.setCenter(content);
+        shell.setLeft(navigation);
         showRoomControls(false);
         content.setBottom(null);
         backdropSurface.getChildren().setAll(backdrop, accountScreen);
@@ -513,10 +580,14 @@ public final class ChatApp extends Application {
     }
 
     private void revokeAccount() {
+        closeSecretRoom();
         if (directInbox != null) {
             directInbox.close();
             directInbox = null;
         }
+        groupNav.reset();
+        creatingChannel = false;
+        if (accountData != null) { accountData.close(); accountData = null; }
         if (avatars != null) {
             avatars.close();
             avatars = null;
@@ -541,15 +612,41 @@ public final class ChatApp extends Application {
     }
 
     private void openDirect(String peer) {
-        if (directInbox != null) directInbox.open(peer);
+        if (directInbox == null) return;
+        if (shell.getCenter() == content) { conference.disconnect(); voice.end(); }
+        shell.setCenter(directInbox.view());
+        directInbox.open(peer);
+        refreshMotion();
+    }
+
+    private void showChannel() {
+        shell.setCenter(content);
+        refreshMotion();
+        composer.requestFocus();
     }
 
     private void openSecretRoom() {
-        if (secretRoom == null) {
-            secretRoom = new SecretRoomWindow(stage, accountAddress == null ? server.getText() : accountAddress,
-                    () -> secretRoom = null);
-        }
-        secretRoom.show();
+        if (secretRoom != null) return;
+        conference.disconnect();
+        voice.end();
+        secretRoom = new SecretRoomWindow(stage, accountAddress == null ? server.getText() : accountAddress,
+                this::returnFromSecret);
+        shell.setLeft(null);
+        shell.setCenter(secretRoom.view());
+        refreshMotion();
+    }
+
+    private void closeSecretRoom() {
+        if (secretRoom == null) return;
+        secretRoom.close();
+        secretRoom = null;
+    }
+
+    private void returnFromSecret() {
+        closeSecretRoom();
+        shell.setLeft(navigation);
+        if (inRoom) openDirect(null);
+        else showLogin();
     }
 
     private void showChat() {
@@ -558,7 +655,9 @@ public final class ChatApp extends Application {
         avatars = new ProfileAvatars(accountAddress, myName, owner.token());
         profilePicture.getChildren().setAll(avatars.view(myName));
         profileButton.setAccessibleText("Alterar foto de perfil de @" + myName);
-        directInbox = new DirectInbox(stage, accountAddress, myName, owner.token(), avatars, this::openSecretRoom, unreadThreads -> {
+        accountData = new DirectAccess(accountAddress, myName, owner.token());
+        groupNav.start(accountData, myName, currentChannel);
+        directInbox = new DirectInbox(stage, accountData, myName, avatars, this::openSecretRoom, this::showChannel, unreadThreads -> {
             if (session == owner && !stopped) inboxButton.setText(unreadThreads == 0
                     ? "Conversas privadas" : "Conversas privadas (" + unreadThreads + ")");
         });
@@ -594,11 +693,12 @@ public final class ChatApp extends Application {
         replyBar.getStyleClass().add("reply-preview");
         replyBar.visibleProperty().bind(replyAuthor.textProperty().isNotEmpty());
         replyBar.managedProperty().bind(replyBar.visibleProperty());
-        var bottom = new VBox(8, voicePanel, hint, replyBar, input);
+        var bottom = new VBox(8, conference, voicePanel, hint, replyBar, input);
         bottom.getStyleClass().add("composer");
         return bottom;
     }
     private void leave() {
+        conference.disconnect();
         voice.connection(false, false);
         attachmentsReady = transferring = false;
         ++epoch; if (connection != null) { connection.close(); connection = null; }
@@ -624,11 +724,11 @@ public final class ChatApp extends Application {
         refreshMotion();
         status.setText(switch (state) { case "connected" -> "●  Conectado"; case "connecting" -> "Conectando…"; case "reconnecting" -> "Reconectando…"; case "switching" -> "Trocando canal…"; default -> "Desconectado"; });
         status.getStyleClass().remove("online"); if (online) status.getStyleClass().add("online");
-        refreshSend(); composer.setDisable(!online); copyInvite.setDisable(!inRoom || !online);
-        channels.setDisable(!online); channelName.setDisable(!online); createChannel.setDisable(!online);
+        groupNav.setOnline(online);
+        renderGroup();
         if (!online && !state.equals("switching")) { participants.getItems().clear(); peopleCount.setText("PARTICIPANTES"); }
         if (state.equals("reconnecting")) {
-            String notice = "Reconectando ao canal. As mensagens públicas enviadas durante sua ausência podem se perder.";
+            String notice = "Reconectando ao canal. As mensagens enviadas durante sua ausência podem se perder.";
             if (inRoom) hint.setText(notice); else error.setText("Tentando conectar. Confira o endereço ou aguarde o servidor iniciar.");
         }
         if (online) { hint.setText(""); error.setText(""); selectCurrentChannel(); }
@@ -639,9 +739,10 @@ public final class ChatApp extends Application {
             case "welcome" -> {
                 boolean missingInvite = !inRoom && invite != null && !invite.channel().equals(Objects.toString(e.channel(), "geral"));
                 boolean moved = e.channel() != null && !e.channel().equals(currentChannel);
-                confirmChannel(e.channel()); if (!inRoom) showChat();
-                if (missingInvite) append(new Line(null, null, "O canal #" + invite.channel()
-                        + " do convite está indisponível. Você entrou em #" + currentChannel + ".", null, null));
+                confirmChannel(e.channel());
+                if (inRoom) groupNav.refresh(); else showChat();
+                if (missingInvite) append(new Line(null, null, "O canal #" + invite.title()
+                        + " do convite está indisponível para esta conta. Você entrou no seu espaço pessoal.", null, null));
                 else if (moved && e.text() != null) append(new Line(null, null, e.text(), null, null));
             }
             case "joined" -> { confirmChannel(e.channel()); channelName.clear(); }
@@ -661,9 +762,8 @@ public final class ChatApp extends Application {
                 }
             }
             case "deleteerror" -> hint.setText(e.text());
-            case "channels" -> {
-                if (e.users() != null) { updatingChannels = true; channels.getItems().setAll(e.users()); updatingChannels = false; selectCurrentChannel(); }
-            }
+            case "groupschanged" -> groupNav.refresh();
+            case "confready", "confpeer", "confsignal", "confleft", "confended", "conferror", "confroster" -> conference.receive(e);
             case "presence" -> {
                 if (e.users() != null) {
                     String selected = participants.getSelectionModel().getSelectedItem();
@@ -671,8 +771,7 @@ public final class ChatApp extends Application {
                     if (selected != null && e.users().contains(selected)) participants.getSelectionModel().select(selected);
                     voice.participant(myName, participants.getSelectionModel().getSelectedItem());
                     peopleCount.setText("PARTICIPANTES · " + e.users().size());
-                    conversationInfo.setText(e.users().size() == 1 ? "Canal público · só você por aqui"
-                            : "Canal público · " + e.users().size() + " pessoas online");
+                    renderGroup();
                 }
             }
             case "voice", "callincoming", "callringing", "callready", "callsignal", "callended", "callerror" -> {
@@ -767,7 +866,7 @@ public final class ChatApp extends Application {
     }
 
     private void refreshAttachmentButton() {
-        attach.setDisable(!online || !attachmentsReady || transferring);
+        attach.setDisable(groupNav.current() == null || !online || !attachmentsReady || transferring);
         attach.setText(transferring ? "Aguarde…" : "Anexar");
         attach.getTooltip().setText(online && !attachmentsReady
                 ? "Este servidor ainda não oferece anexos."
@@ -850,12 +949,14 @@ public final class ChatApp extends Application {
         var label = label(title, "field-label"); label.setLabelFor(field); return new VBox(0, label, field);
     }
     private void refreshMotion() {
-        backdrop.setActive(!stopped && (!inRoom || online) && stage != null && stage.isShowing() && !stage.isIconified());
+        if (directInbox != null) directInbox.refreshVisibility();
+        if (secretRoom != null) secretRoom.refreshVisibility();
+        backdrop.setActive(shell.getCenter() == content && !stopped && (!inRoom || online) && stage != null && stage.isShowing() && !stage.isIconified());
     }
     @Override public void stop() {
         if (stopped) return;
         stopped = true;
-        if (secretRoom != null) secretRoom.close();
+        conference.disconnect();
         ++epoch;
         ++checkEpoch;
         voice.connection(false, false);
@@ -1014,7 +1115,7 @@ public final class ChatApp extends Application {
         MessageComposer.updateCounter(counter, count, 2000);
         boolean valid;
         try { Protocol.validateText(text); valid = true; } catch (IllegalArgumentException ex) { valid = false; }
-        send.setDisable(!online || !valid || composer.getText().isBlank());
+        send.setDisable(!online || groupNav.current() == null || !valid || composer.getText().isBlank());
     }
     private void verifyServer() {
         long check = ++checkEpoch; checkServer.setDisable(true); checkResult.setText("Verificando… O servidor gratuito pode estar iniciando.");
@@ -1024,7 +1125,7 @@ public final class ChatApp extends Application {
         }));
     }
     private void copyInvite() {
-        copyText(new ChannelInvite(Protocol.serverUri(accountAddress), currentChannel).forSharing());
+        copyText(new ChannelInvite(Protocol.serverUri(accountAddress), currentChannel, groupNav.title(currentChannel)).forSharing());
         hint.setText("Convite copiado com o servidor e o canal.");
     }
 
@@ -1036,7 +1137,7 @@ public final class ChatApp extends Application {
             password.clear();
             invite = received;
             serverBeforeInvite = previous;
-            inviteDestination.setText("Convite para #" + invite.channel() + " em " + invite.server().getRawAuthority());
+            inviteDestination.setText("Convite para #" + invite.title() + " em " + invite.server().getRawAuthority());
             pasteInvite.setText("Remover convite");
             error.setText("");
             username.requestFocus();

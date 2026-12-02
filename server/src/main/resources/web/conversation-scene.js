@@ -180,7 +180,7 @@
     function update() {
       cancelAnimationFrame(frame);
       previous = null;
-      if (container.hidden || document.hidden) return;
+      if (container.closest("[hidden]") || document.hidden || !canvas.clientWidth) return;
       draw();
       const dialogs = [...document.querySelectorAll("dialog[open]")];
       if (!reduced.matches && (!dialogs.length || dialogs.at(-1) === container)) frame = requestAnimationFrame(tick);
@@ -206,5 +206,5 @@
   }
 
   window.WavecoveConversationScene = Object.freeze({mount});
-  mount(document.getElementById("conversation-scene"), document.getElementById("chat-view"));
+  mount(document.getElementById("conversation-scene"), document.getElementById("channel-workspace"));
 })();
