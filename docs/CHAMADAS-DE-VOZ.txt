@@ -1,10 +1,12 @@
-WAVECOVE 1.15 — CHAMADAS
+WAVECOVE 1.17 — CHAMADAS
 
 CHAMADA DO CANAL
 
-Escolha o grupo e entre no canal. Clique no botão da chamada para participar.
-Para mostrar sua tela aos demais na chamada, use Compartilhar tela e escolha
-a fonte. Parar compartilhamento mantém a chamada por voz.
+Escolha um canal de voz do grupo e clique em Entrar na chamada.
+Você pode começar sozinho. Clique em Compartilhar tela, escolha a fonte
+e confira a prévia. Quem entrar depois poderá ver a sua tela. Se todos os
+outros saírem, a transmissão continua disponível para quem voltar.
+Parar compartilhamento mantém a chamada por voz. Sair encerra a transmissão.
 
 CHAMADA PRIVADA
 

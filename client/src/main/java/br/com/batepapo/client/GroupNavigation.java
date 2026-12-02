@@ -14,7 +14,8 @@ final class GroupNavigation extends VBox {
     private final Label groupName = new Label();
     private final MenuItem editPhoto = new MenuItem("Alterar ícone do grupo…");
     private ProfileAvatars avatars;
-    private final MenuButton manage = new MenuButton("+");
+    private final MenuButton manage = new MenuButton("Configurações do grupo");
+    private final MenuItem renameGroup = new MenuItem("Renomear grupo");
     private final MenuItem memberAction = new MenuItem("Adicionar pessoa");
     private final TextField entry = new TextField();
     private final Button submit = new Button();
@@ -24,10 +25,12 @@ final class GroupNavigation extends VBox {
     private final Runnable renderChannels;
     private DirectAccess access;
     private String username, channel;
-    private boolean updating, online, posting, creating;
+    private boolean updating, online, posting;
+    private enum Action { CREATE, MEMBER, RENAME_GROUP, RENAME_CHANNEL }
+    private Action action;
     private int version;
 
-    GroupNavigation(Consumer<String> join, Runnable renderChannels, Runnable showMembers) {
+    GroupNavigation(Consumer<String> join, Runnable renderChannels) {
         super(5);
         this.join = join;
         this.renderChannels = renderChannels;
@@ -45,7 +48,9 @@ final class GroupNavigation extends VBox {
                 super.updateItem(group, empty);
                 setText(null);
                 setGraphic(empty || group == null || avatars == null ? null : avatars.groupIcon(group, 36));
-                setTooltip(empty || group == null ? null : new Tooltip(group.name()));
+                var tooltip = empty || group == null ? null : new Tooltip(group.name());
+                if (tooltip != null) tooltip.setShowDelay(javafx.util.Duration.millis(200));
+                setTooltip(tooltip);
                 setAccessibleText(empty || group == null ? null : group.name());
             }
         });
@@ -68,19 +73,19 @@ final class GroupNavigation extends VBox {
         groupName.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(groupName, Priority.ALWAYS);
         manage.setId("manageGroups");
-        manage.setAccessibleText("Gerenciar grupos");
+        manage.setMaxWidth(Double.MAX_VALUE);
         var newGroup = new MenuItem("Criar grupo");
         newGroup.setId("newGroup");
-        newGroup.setOnAction(e -> showForm(true));
+        newGroup.setOnAction(e -> showForm(Action.CREATE));
         memberAction.setId("newGroupMember");
-        memberAction.setOnAction(e -> showForm(false));
-        var members = new MenuItem("Ver membros");
-        members.setOnAction(e -> { hideForm(); showMembers.run(); });
+        memberAction.setOnAction(e -> showForm(Action.MEMBER));
+        renameGroup.setId("renameGroup");
+        renameGroup.setOnAction(e -> showForm(Action.RENAME_GROUP));
         var reload = new MenuItem("Atualizar grupos");
         reload.setOnAction(e -> { notice.setText(""); refresh(); });
         editPhoto.setId("editGroupPhoto");
         editPhoto.setOnAction(e -> { if (avatars != null) avatars.showGroupEditor(current(), getScene().getWindow()); });
-        manage.getItems().addAll(newGroup, memberAction, members, editPhoto, reload);
+        manage.getItems().addAll(renameGroup, editPhoto, memberAction, newGroup, reload);
         entry.setId("groupEntry");
         entry.setMinWidth(0);
         HBox.setHgrow(entry, Priority.ALWAYS);
@@ -94,7 +99,7 @@ final class GroupNavigation extends VBox {
         notice.getStyleClass().add("muted");
         notice.visibleProperty().bind(notice.textProperty().isNotEmpty());
         notice.managedProperty().bind(notice.visibleProperty());
-        var row = new HBox(5, groupName, manage);
+        var row = new VBox(3, groupName, manage);
         row.setAlignment(Pos.CENTER_LEFT);
         getChildren().addAll(row, form, notice);
         updateControls();
@@ -190,18 +195,28 @@ final class GroupNavigation extends VBox {
         boolean owner = canCreateChannel();
         memberAction.setDisable(!owner || current().personal());
         editPhoto.setVisible(owner);
+        renameGroup.setVisible(owner);
         form.setDisable(!online || posting);
     }
 
-    private void showForm(boolean creating) {
-        this.creating = creating;
+    void renameChannel() { if (canCreateChannel()) showForm(Action.RENAME_CHANNEL); }
+
+    private void showForm(Action action) {
+        this.action = action;
         entry.clear();
-        entry.setPromptText(creating ? "Nome do grupo" : "@usuário");
+        entry.setPromptText(switch (action) {
+            case CREATE, RENAME_GROUP -> "Nome do grupo";
+            case RENAME_CHANNEL -> "Nome do canal";
+            case MEMBER -> "@usuário";
+        });
+        if (action == Action.RENAME_GROUP) entry.setText(current().name());
+        if (action == Action.RENAME_CHANNEL) entry.setText(title(channel));
         entry.setAccessibleText(entry.getPromptText());
-        submit.setText(creating ? "Criar" : "Adicionar");
+        submit.setText(action == Action.CREATE ? "Criar" : action == Action.MEMBER ? "Adicionar" : "Salvar");
         notice.setText("");
         form.setVisible(true);
         entry.requestFocus();
+        entry.selectAll();
     }
 
     private void hideForm() {
@@ -214,20 +229,26 @@ final class GroupNavigation extends VBox {
         String value = entry.getText().strip();
         if (posting || !online || value.isEmpty()) return;
         var group = current();
-        if (!creating && group == null) return;
+        if (action != Action.CREATE && group == null) return;
         var origin = access;
-        boolean newGroup = creating;
+        var submitted = action;
+        String targetChannel = channel;
         posting = true;
         updateControls();
-        var request = newGroup ? origin.createGroup(value) : origin.addMember(group.id(), value);
+        var request = switch (submitted) {
+            case CREATE -> origin.createGroup(value);
+            case MEMBER -> origin.addMember(group.id(), value);
+            case RENAME_GROUP -> origin.renameGroup(group.id(), value);
+            case RENAME_CHANNEL -> origin.renameChannel(group.id(), targetChannel, value);
+        };
         request.whenComplete((saved, error) -> Platform.runLater(() -> {
             if (access != origin) return;
             posting = false;
             updateControls();
             if (error != null) { notice.setText(reason(error)); return; }
             hideForm();
-            if (newGroup && online) join.accept(saved.channels().getFirst().id());
-            else notice.setText("Pessoa adicionada ao grupo.");
+            if (submitted == Action.CREATE && online && saved instanceof DirectAccess.Group created) join.accept(created.channels().getFirst().id());
+            else if (submitted == Action.MEMBER) notice.setText("Pessoa adicionada ao grupo.");
             refresh();
         }));
     }

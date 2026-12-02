@@ -87,17 +87,35 @@
               <button type="submit" class="quiet-button">Criar grupo</button>
             </form>
           </details>
-          <details id="group-photo-editor" hidden>
-            <summary>Foto do grupo</summary>
-            <input id="group-photo-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
-            <button id="group-photo-pick" class="quiet-button" type="button">Escolher foto</button>
-            <button id="group-photo-remove" class="quiet-button" type="button" hidden>Remover foto</button>
-            <p id="group-photo-status" class="notice" role="status"></p>
+          <details id="group-settings" class="settings" hidden>
+            <summary>Configurações do grupo</summary>
+            <form id="group-rename-form">
+              <label for="group-new-name">Nome do grupo</label>
+              <input id="group-new-name" maxlength="96" required autocomplete="off">
+              <button type="submit" class="quiet-button">Salvar nome do grupo</button>
+              <p id="group-rename-status" class="notice" role="status"></p>
+            </form>
+            <div id="group-photo-editor">
+              <h3>Foto do grupo</h3>
+              <input id="group-photo-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+              <button id="group-photo-pick" class="quiet-button" type="button">Escolher foto</button>
+              <button id="group-photo-remove" class="quiet-button" type="button" hidden>Remover foto</button>
+              <p id="group-photo-status" class="notice" role="status"></p>
+            </div>
           </details>
         </div>
         <details id="channel-drawer" class="rail-section" open>
           <summary>Canais<span class="caret" aria-hidden="true"></span></summary>
           <nav aria-label="Canais disponíveis"><ul class="channel-list" id="channels"></ul></nav>
+          <details id="channel-settings" class="settings" hidden>
+            <summary>Configurações do canal</summary>
+            <form id="channel-rename-form">
+              <label for="channel-new-name">Nome do canal</label>
+              <input id="channel-new-name" maxlength="96" required autocomplete="off">
+              <button type="submit" class="quiet-button">Salvar nome do canal</button>
+              <p id="channel-rename-status" class="notice" role="status"></p>
+            </form>
+          </details>
           <details class="create-channel">
             <summary><span class="plus" aria-hidden="true">+</span> Criar canal</summary>
             <form id="channel-form">
@@ -134,10 +152,10 @@
         <div id="text-compose" class="compose-area">
           <form id="composer-form">
             <label class="sr-only" for="message-input">Mensagem para o canal</label>
-            <textarea id="message-input" name="message" rows="2" placeholder="Escreva uma mensagem…" aria-describedby="compose-hint"></textarea>
+            <textarea id="message-input" name="message" rows="2" placeholder="Escreva uma mensagem…"></textarea>
             <button id="send-button" class="primary" type="submit">Enviar <span aria-hidden="true">↗</span></button>
           </form>
-          <div class="composer-meta"><span id="compose-hint"><kbd>Enter</kbd> envia <span aria-hidden="true">·</span> <kbd>Shift + Enter</kbd> quebra a linha</span><span id="message-count">0 / 2000</span></div>
+          <div class="composer-meta"><span id="message-count">0 / 2000</span></div>
         </div>
       </main>
 
@@ -153,6 +171,7 @@
           <p class="notice" id="member-status" role="status"></p>
         </section>
       </aside>
+      <div id="group-tooltip" role="tooltip" hidden></div>
     </div>
   </div>
 </body>

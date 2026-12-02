@@ -106,6 +106,26 @@ public final class ConferenceDesktopPeer {
             }
             return false;
         });
+        awaitUi(() -> {
+            var view = (ImageView) panel.lookup("#localScreenImage");
+            if (view == null || view.getImage() == null) return false;
+            var frame = view.getImage();
+            var color = frame.getPixelReader().getColor((int) frame.getWidth()/2, (int) frame.getHeight()/2);
+            return color.getRed() > 0.7 && color.getGreen() < 0.3;
+        });
+        System.out.println("WINDOWS_PREVIEW_OK");
+    }
+
+    private void checkAudio(int expected, String name, String browserName) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+        while (runtimes.stream().filter(this::inbound).count() < expected) {
+            if (System.nanoTime() > deadline) throw new AssertionError("Missing remote RTP audio in Windows");
+            Thread.sleep(100);
+        }
+        awaitUi(() -> panel.lookupAll(".call-tile").size() == expected + 1
+                && panel.lookup("#callTile-" + name) != null
+                && panel.lookup("#callTile-" + browserName) != null);
+        System.out.println("WINDOWS_AUDIO_OK");
     }
 
     private static VideoFrame redFrame() {
@@ -154,20 +174,21 @@ public final class ConferenceDesktopPeer {
                 }
             }, 0, 100, TimeUnit.MILLISECONDS);
             connection.connect(origin, name, token, channel);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
-            while (runtimes.stream().filter(this::inbound).count() < expected) {
-                if (System.nanoTime() > deadline) throw new AssertionError("Missing remote RTP audio in Windows");
-                Thread.sleep(100);
-            }
-            awaitUi(() -> panel.lookupAll(".call-tile").size() == expected + 1
-                    && panel.lookup("#callTile-" + name) != null
-                    && panel.lookup("#callTile-" + browserName) != null);
-            System.out.println("WINDOWS_AUDIO_OK");
             for (String command; (command = input.readLine()) != null && !command.equals("close");) {
                 switch (command) {
+                    case "audio" -> checkAudio(expected, name, browserName);
+                    case "solo" -> {
+                        awaitUi(() -> panel.lookupAll(".call-tile").size() == 1
+                                && panel.lookup("#callTile-" + name) != null);
+                        System.out.println("WINDOWS_SOLO");
+                    }
                     case "receive" -> receiveScreen(browserName);
                     case "share" -> shareScreen();
-                    case "stop" -> awaitUi(() -> click("channelShareScreen"));
+                    case "stop" -> {
+                        awaitUi(() -> click("channelShareScreen"));
+                        awaitUi(() -> panel.lookup("#localScreenImage") == null);
+                        System.out.println("WINDOWS_STOPPED");
+                    }
                     default -> throw new IllegalArgumentException(command);
                 }
             }

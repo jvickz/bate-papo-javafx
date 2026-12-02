@@ -69,7 +69,7 @@ final class Room {
         int frames, commands, messages, signals, signalBytes;
         String name, resume, channel;
         String accountToken;
-        List<String> authorizedChannels = List.of();
+        final LinkedHashMap<String, String> channelTypes = new LinkedHashMap<>();
         String attachmentSession;
         long channelRevision, nextUpload;
         boolean supportsChannels, supportsVoice, supportsConference;
@@ -191,7 +191,7 @@ final class Room {
             case "create", "join" -> {
                 if (groups != null && "join".equals(event.type()) && member.supportsChannels
                         && validId(event.id()) && requestedChannel(event.channel()) != null
-                        && !member.authorizedChannels.contains(requestedChannel(event.channel()))) {
+                        && !member.channelTypes.containsKey(requestedChannel(event.channel()))) {
                     return () -> loadChannels(id, member, member.name, event, false);
                 }
                 changeChannel(id, member, event);
@@ -201,7 +201,7 @@ final class Room {
                 if (call != null) return () -> prepareCall(call);
             }
             case "confjoin", "confleave", "confsignal" -> {
-                if (groups == null || !member.supportsConference || member.call != null || !member.channel.equals(event.channel())) {
+                if (!isVoiceChannel(member) || !member.supportsConference || member.call != null || !member.channel.equals(event.channel())) {
                     send(member, new Event("conferror", event.id(), null, "Chamada indisponível neste canal.", null, null, null, null, member.channel));
                     return null;
                 }
@@ -230,8 +230,8 @@ final class Room {
 
     // Fetch durable membership outside the room monitor. Recheck socket identity and the bearer after I/O.
     private void loadChannels(String id, Member member, String owner, Event event, boolean signingIn) {
-        final List<String> channels;
-        try { channels = groups.channels(owner); }
+        final Map<String, String> channels;
+        try { channels = groups.channelTypes(owner); }
         catch (java.sql.SQLException ex) {
             synchronized (this) {
                 if (members.get(id) != member) return;
@@ -247,7 +247,7 @@ final class Room {
                 kick(id);
                 return;
             }
-            member.authorizedChannels = channels;
+            member.channelTypes.putAll(channels);
             if (signingIn) authenticate(id, member, event);
             else changeChannel(id, member, event);
         }
@@ -256,12 +256,20 @@ final class Room {
     synchronized void groupsChanged(GroupStore.Group group) {
         for (var member : List.copyOf(members.values())) {
             if (member.name == null || !group.members().contains(member.name) || !member.supportsChannels) continue;
-            var authorized = new LinkedHashSet<>(member.authorizedChannels);
-            for (var channel : group.channels()) authorized.add(channel.id());
-            member.authorizedChannels = List.copyOf(authorized);
+            for (var channel : group.channels()) member.channelTypes.put(channel.id(), channel.type());
             send(member, catalog(member));
             send(member, new Event("groupschanged", group.id(), null, null, null, null, null, null));
         }
+    }
+
+    synchronized List<String> onlineAccounts(Set<String> groupMembers) {
+        return members.values().stream()
+                .filter(m -> m.name != null && groupMembers.contains(m.name) && m.name.equals(accountSessions.owner(m.accountToken)))
+                .map(m -> m.name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    private static boolean isVoiceChannel(Member member) {
+        return "voice".equals(member.channelTypes.get(member.channel));
     }
 
     private boolean allowCommand(String id, Member member) {
@@ -282,6 +290,7 @@ final class Room {
     private void message(Member member, Event event) {
         String messageId = event.id();
         if (!validId(messageId)) { error(member, "invalid", "Identificador de mensagem inválido."); return; }
+        if (isVoiceChannel(member)) { error(member, messageId, "Envie a mensagem em um canal de texto."); return; }
         if (++member.messages > 5) { error(member, messageId, "Aguarde um segundo antes de enviar mais mensagens."); return; }
         if (member.supportsChannels && !member.channel.equals(event.channel())) {
             error(member, messageId, "O canal da mensagem não corresponde ao canal atual."); return;
@@ -342,7 +351,7 @@ final class Room {
     synchronized UploadPermit beginUpload(String session, String channel) {
         Member member = attachmentMember(session);
         long now = clock.getAsLong();
-        if (member == null || !member.channel.equals(channel) || now - member.nextUpload < 0) return null;
+        if (member == null || isVoiceChannel(member) || !member.channel.equals(channel) || now - member.nextUpload < 0) return null;
         member.nextUpload = now + UPLOAD_INTERVAL;
         return new UploadPermit(session, member.channelRevision);
     }
@@ -417,7 +426,7 @@ final class Room {
                 && event.users().contains("conference-v1");
         member.supportsScreen = member.supportsVoice && event.users() != null
                 && event.users().contains(VoiceConfig.SCREEN_CAPABILITY);
-        member.channel = groups == null ? DEFAULT_CHANNEL : member.authorizedChannels.getFirst();
+        member.channel = groups == null ? DEFAULT_CHANNEL : member.channelTypes.firstEntry().getKey();
         String welcomeText = "Você entrou na sala.";
         if (member.supportsChannels && event.channel() != null) {
             String requested = requestedChannel(event.channel());
@@ -714,12 +723,12 @@ final class Room {
     }
 
     private boolean channelVisible(Member member, String channel) {
-        return groups == null ? channels.contains(channel) : member.authorizedChannels.contains(channel);
+        return groups == null ? channels.contains(channel) : member.channelTypes.containsKey(channel);
     }
 
     private Event catalog(Member member) {
         return new Event("channels", null, null, null, null, null,
-                groups == null ? List.copyOf(channels) : member.authorizedChannels, null);
+                groups == null ? List.copyOf(channels) : List.copyOf(member.channelTypes.keySet()), null);
     }
 
     private void send(Member member, Event event) {

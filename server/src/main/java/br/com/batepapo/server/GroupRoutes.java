@@ -32,6 +32,28 @@ final class GroupRoutes {
     }
 
     void list(Context ctx) throws IOException { handle(ctx, false, (user, ignored) -> groups.list(user)); }
+
+    void presence(Context ctx) throws IOException {
+        handle(ctx, false, (user, ignored) -> Map.of("online", room.onlineAccounts(groups.groupMembers(user, ctx.pathParam("id")))));
+    }
+
+    void renameGroup(Context ctx) throws IOException {
+        handle(ctx, true, (user, data) -> {
+            var group = groups.renameGroup(user, ctx.pathParam("id"), data.path("name").textValue());
+            room.groupsChanged(group);
+            return group;
+        });
+    }
+
+    void renameChannel(Context ctx) throws IOException {
+        handle(ctx, true, (user, data) -> {
+            if (data.has("type")) throw new IllegalArgumentException("O tipo do canal é definido na criação.");
+            String channelId = ctx.pathParam("channelId");
+            var group = groups.renameChannel(user, ctx.pathParam("id"), channelId, data.path("name").textValue());
+            room.groupsChanged(group);
+            return group.channels().stream().filter(channel -> channel.id().equals(channelId)).findFirst().orElseThrow();
+        });
+    }
     void create(Context ctx) throws IOException {
         handle(ctx, true, (user, data) -> {
             var group = groups.create(user, data.path("name").textValue());

@@ -39,6 +39,29 @@ class ScreenMediaTest {
         }
     }
 
+    @Test @Timeout(15)
+    void soloPreviewDecodesSelectedSyntheticDisplayAndReleasesCaptureWithoutCreatingAPeer() throws Exception {
+        var capture = new MonitorCapture();
+        var opened = new CompletableFuture<WebRtc>();
+        var closed = new CountDownLatch(1);
+        try (var engine = new NativeVoiceEngine(() -> {
+            var rtc = WebRtc.builder().audio(AudioMode.HEADLESS).build();
+            opened.complete(rtc);
+            return rtc;
+        }, rtc -> { throw new AssertionError("A prévia não utiliza microfone"); }, capture);
+             var preview = engine.createScreenPreview()) {
+            assertEquals(List.of(MONITOR), preview.screens().get(5, SECONDS));
+            assertEquals(0, capture.opened.get());
+            var colors = new LinkedBlockingQueue<List<Integer>>();
+            preview.start(MONITOR, frame -> colors.offer(readColor(frame)), () -> {}).get(5, SECONDS);
+            var video = capture.capture.get();
+            video.onEnded(closed::countDown);
+            assertReceivesRed(video, colors);
+            assertTrue(opened.get().peers().isEmpty());
+        }
+        assertTrue(closed.await(4, SECONDS), "A captura selecionada deve ser liberada ao sair.");
+    }
+
     @Test @Timeout(55)
     void sendsOnlySelectedScreenAndReceivesDecodedColorEvenAfterRestartingTheShare() throws Exception {
         var source = new MonitorCapture();

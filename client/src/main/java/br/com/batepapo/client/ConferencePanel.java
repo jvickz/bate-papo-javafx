@@ -48,6 +48,10 @@ final class ConferencePanel extends VBox {
     private ChoiceDialog<VoiceEngine.Screen> chooser;
     private final VBox preview = new VBox(5);
     private Peer watched;
+    private VoiceEngine.ScreenPreview source;
+    private final VBox localPreview = new VBox(4);
+    private ScreenFrames localFrames;
+    private AnimationTimer localPlayback;
     private AnimationTimer playback;
     private ScreenFrames frames;
     private ScreenImage image;
@@ -79,8 +83,9 @@ final class ConferencePanel extends VBox {
         var actions = new FlowPane(7, 6, action, mute, share);
         actions.getStyleClass().add("conference-actions");
         preview.setVisible(false);
-        getChildren().addAll(status, tiles, viewers, preview, actions);
-        for (var node : List.of(this, mute, share, viewers, preview, tiles)) node.managedProperty().bind(node.visibleProperty());
+        localPreview.setVisible(false);
+        getChildren().addAll(status, tiles, viewers, preview, localPreview, actions);
+        for (var node : List.of(this, mute, share, viewers, preview, localPreview, tiles)) node.managedProperty().bind(node.visibleProperty());
         render();
     }
 
@@ -99,7 +104,7 @@ final class ConferencePanel extends VBox {
 
     private void renderTiles() {
         var names = seat != null && config != null && avatars != null ? roster : List.<String>of();
-        boolean compact = !voiceChannel || watched != null;
+        boolean compact = !voiceChannel || watched != null || screen != null;
         tiles.setVisible(!names.isEmpty());
         if (names.equals(displayedNames) && compactTiles == compact) return;
         displayedNames = names;
@@ -204,8 +209,7 @@ final class ConferencePanel extends VBox {
             case "disconnected" -> removePeer(peer.id);
             case "screenfailed" -> {
                 if (screen != null) {
-                    stopSharing();
-                    notice = "O compartilhamento foi interrompido. Escolha o monitor novamente.";
+                    notice = "Não foi possível enviar a tela para " + peer.name + ".";
                 }
             }
             case "screenaudiofailed" -> {
@@ -225,7 +229,6 @@ final class ConferencePanel extends VBox {
         var peer = peers.remove(id);
         if (peer == null) return;
         closePeer(peer);
-        if (peers.values().stream().noneMatch(p -> p.screenCapable && p.connected)) stopSharing();
     }
 
     private void closePeer(Peer peer) {
@@ -235,40 +238,75 @@ final class ConferencePanel extends VBox {
 
     private void chooseScreen() {
         if (choosing || screen != null || seat == null) return;
-        var source = peers.values().stream().filter(p -> p.screenCapable && p.connected).findFirst().orElse(null);
-        if (source == null) return;
+        if (config == null) return;
         choosing = true;
         long attempt = ++choiceVersion;
         notice = null;
         render();
         try {
-            source.engine.screens().whenComplete((screens, error) -> Platform.runLater(() -> {
+            var captureEngine = engines.get();
+            source = captureEngine.createScreenPreview();
+            boolean supportsAudio = captureEngine.supportsScreenAudio();
+            source.screens().whenComplete((screens, error) -> Platform.runLater(() -> {
                 if (attempt != choiceVersion) return;
                 if (error != null || screens == null || screens.isEmpty()) {
-                    choosing = false;
+                    stopSharing();
                     notice = "Nenhum monitor disponível.";
                     render();
                     return;
                 }
                 chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar com quem estiver na chamada",
-                        screens, source.engine.supportsScreenAudio(), (selected, audio) -> {
+                        screens, supportsAudio, (selected, audio) -> {
                             if (attempt != choiceVersion) return;
                             chooser = null;
                             choosing = false;
-                            if (selected != null && screens.contains(selected)) {
-                                screen = selected;
-                                includeAudio = audio;
-                                for (var peer : peers.values()) if (screen != null && peer.connected && peer.screenCapable) startSharing(peer);
-                            }
+                            if (selected != null && screens.contains(selected)) startPreview(selected, audio, attempt);
+                            else stopSharing();
                             render();
                         });
                 chooser.show();
             }));
         } catch (RuntimeException | LinkageError error) {
-            choosing = false;
+            stopSharing();
             notice = "Não foi possível listar os monitores.";
             render();
         }
+    }
+
+    private void startPreview(VoiceEngine.Screen selected, boolean audio, long attempt) {
+        choosing = true;
+        localFrames = new ScreenFrames();
+        var frames = localFrames;
+        try {
+            source.start(selected, frames::offer, () -> Platform.runLater(() -> previewFailed(attempt)))
+                    .whenComplete((ignored, error) -> Platform.runLater(() -> {
+                        if (attempt != choiceVersion) return;
+                        if (error != null) { previewFailed(attempt); return; }
+                        screen = selected;
+                        includeAudio = audio;
+                        choosing = false;
+                        var image = new ScreenImage("localScreenImage", "você");
+                        image.fitWidthProperty().bind(widthProperty().subtract(32));
+                        image.fitHeightProperty().bind(getScene().heightProperty().multiply(.28));
+                        localPreview.getChildren().setAll(new Label("Sua tela · " + selected.name()), image);
+                        localPreview.setVisible(true);
+                        localPlayback = new AnimationTimer() {
+                            @Override public void handle(long now) {
+                                try (var frame = frames.take()) { if (frame != null) image.display(frame); }
+                            }
+                        };
+                        localPlayback.start();
+                        for (var peer : peers.values()) if (peer.connected && peer.screenCapable) startSharing(peer);
+                        render();
+                    }));
+        } catch (RuntimeException | LinkageError error) { previewFailed(attempt); }
+    }
+
+    private void previewFailed(long attempt) {
+        if (attempt != choiceVersion) return;
+        stopSharing();
+        notice = "Não foi possível capturar o monitor. Escolha a tela novamente.";
+        render();
     }
 
     private void startSharing(Peer peer) {
@@ -280,6 +318,11 @@ final class ConferencePanel extends VBox {
         ++choiceVersion;
         choosing = false;
         if (chooser != null) { chooser.close(); chooser = null; }
+        if (source != null) { source.close(); source = null; }
+        if (localPlayback != null) { localPlayback.stop(); localPlayback = null; }
+        if (localFrames != null) { localFrames.close(); localFrames = null; }
+        localPreview.setVisible(false);
+        localPreview.getChildren().clear();
         if (screen != null) {
             screen = null;
             includeAudio = false;
@@ -371,7 +414,7 @@ final class ConferencePanel extends VBox {
         action.setText(seat == null ? "Entrar na chamada" : "Sair da chamada");
         mute.setVisible(config != null);
         mute.setText(muted ? "Reativar microfone" : "Silenciar");
-        share.setVisible(config != null && peers.values().stream().anyMatch(peer -> peer.screenCapable && peer.connected));
+        share.setVisible(config != null);
         share.setDisable(choosing);
         share.setText(screen == null ? "Compartilhar tela" : "Parar compartilhamento");
         action.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("joined"), config != null);

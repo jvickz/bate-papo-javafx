@@ -184,18 +184,32 @@ final class GroupStore {
         return List.copyOf(groups.values());
     }
 
-    List<String> channels(String name) throws SQLException {
+    Map<String, String> channelTypes(String name) throws SQLException {
         String user = key(name);
         return transaction(db -> {
             ensurePersonal(db, user);
-            try (var sql = statement(db, "SELECT c.id" + VISIBLE + " JOIN wavecove.group_channels c ON c.group_id=g.id"
+            try (var sql = statement(db, "SELECT c.id,c.channel_type" + VISIBLE + " JOIN wavecove.group_channels c ON c.group_id=g.id"
                     + " WHERE mine.member_key=? ORDER BY CASE WHEN g.personal_owner IS NULL THEN 1 ELSE 0 END,g.id,c.position_no", user);
                  var rows = sql.executeQuery()) {
-                var ids = new ArrayList<String>();
-                while (rows.next()) ids.add(rows.getString(1));
-                return ids;
+                var types = new LinkedHashMap<String, String>();
+                while (rows.next()) types.put(rows.getString(1), rows.getString(2));
+                return types;
             }
         });
+    }
+
+    Set<String> groupMembers(String name, String group) throws SQLException {
+        try (var db = accounts.open(); var sql = statement(db, """
+                SELECT a.display_name FROM wavecove.group_members mine
+                JOIN wavecove.group_members m ON m.group_id=mine.group_id
+                JOIN wavecove.accounts a ON a.username_key=m.member_key
+                WHERE mine.member_key=? AND mine.group_id=?
+                """, key(name), group); var rows = sql.executeQuery()) {
+            var members = new HashSet<String>();
+            while (rows.next()) members.add(rows.getString(1));
+            if (members.isEmpty()) throw new NoSuchElementException("Grupo indisponível.");
+            return members;
+        }
     }
 
     // 20 groups with 20 channels fit together in the bounded websocket catalog.
@@ -215,6 +229,40 @@ final class GroupStore {
             String group = insertGroup(db, user, groupTitle, false);
             return readGroups(db, user, group).getFirst();
         });
+    }
+
+    Group renameGroup(String name, String group, String rawTitle) throws SQLException {
+        String user = key(name), groupTitle = title(rawTitle);
+        return transaction(db -> {
+            ownedGroup(db, user, group, true);
+            update(db, "UPDATE wavecove.chat_groups SET title=? WHERE id=?", groupTitle, group);
+            return readGroups(db, user, group).getFirst();
+        });
+    }
+
+    Group renameChannel(String name, String group, String channel, String rawTitle) throws SQLException {
+        String user = key(name), channelTitle = title(rawTitle);
+        return transaction(db -> {
+            ownedGroup(db, user, group, true);
+            try (var sql = statement(db, "UPDATE wavecove.group_channels SET title=? WHERE group_id=? AND id=?", channelTitle, group, channel)) {
+                if (sql.executeUpdate() != 1) throw new NoSuchElementException("Canal indisponível.");
+            }
+            checkChannelName(db, group, channel, channelTitle);
+            return readGroups(db, user, group).getFirst();
+        });
+    }
+
+    private static int checkChannelName(Connection db, String group, String exceptId, String title) throws SQLException {
+        int count = 0;
+        try (var sql = statement(db, "SELECT id,title FROM wavecove.group_channels WHERE group_id=?", group);
+             var rows = sql.executeQuery()) {
+            while (rows.next()) {
+                if (!rows.getString(1).equals(exceptId) && title.equalsIgnoreCase(rows.getString(2)))
+                    throw new IllegalStateException("Este nome de canal já existe no grupo.");
+                count++;
+            }
+        }
+        return count;
     }
 
     private static boolean ownedGroup(Connection db, String user, String group, boolean lock) throws SQLException {
@@ -257,14 +305,7 @@ final class GroupStore {
             throw new IllegalArgumentException("Escolha um canal de texto ou voz.");
         return transaction(db -> {
             ownedGroup(db, user, group, true);
-            int position = 0;
-            try (var sql = statement(db, "SELECT title FROM wavecove.group_channels WHERE group_id=?", group);
-                 var rows = sql.executeQuery()) {
-                while (rows.next()) {
-                    if (channelTitle.equalsIgnoreCase(rows.getString(1))) throw new IllegalStateException("Este nome de canal já existe no grupo.");
-                    position++;
-                }
-            }
+            int position = checkChannelName(db, group, null, channelTitle);
             if (position >= 20) throw new IllegalStateException("O grupo atingiu o limite de 20 canais.");
             try (var sql = db.prepareStatement("INSERT INTO wavecove.group_channels(id,group_id,position_no,title,channel_type) VALUES(?,?,?,?,?)")) {
                 sql.setString(1, id());

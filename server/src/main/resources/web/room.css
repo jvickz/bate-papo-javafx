@@ -84,7 +84,7 @@
 #room-compose { flex: none; padding: 12px clamp(14px, 3vw, 28px) 7px; background: #12281b; }
 .room-write { display: flex; gap: 8px; align-items: center; }
 #room-text { resize: none; flex: 1; min-width: 0; padding: 9px 11px; min-height: 44px; height: 48px; }
-.room-compose-meta { margin-top: 5px; display: flex; justify-content: space-between; gap: 7px; font-size: .73rem; color: #c1d3b8; }
+.room-compose-meta { margin-top: 5px; text-align: right; font-size: .73rem; color: #c1d3b8; }
 #room-media-status:not(:empty) { margin-top: 5px; color: #f8dfa8; font-size: .82rem; }
 @media (max-width: 580px) {
   #secret-room { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }

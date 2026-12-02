@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.16.0.msi`: instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.17.0.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -58,15 +58,15 @@ O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servido
 
 ## Criar canais e testar uma conversa
 
-Cada grupo começa com **#geral**, um canal de texto. Ao criar outro canal, o dono escolhe **Texto** ou **Voz**. **Membros do grupo** lista as contas que pertencem ao grupo, inclusive quem está desconectado. O espaço pessoal pertence a uma única conta.
+Cada grupo começa com **#geral**, um canal de texto. Para criar outro, o dono abre **Configurações do canal → Criar canal** no Windows ou **Canais → Criar canal** no navegador e escolhe **Texto** ou **Voz**. O canal de voz é dedicado à chamada e ao compartilhamento de tela. Nas configurações, o dono pode alterar o nome e a imagem do grupo e renomear os canais.
 
-Na lateral esquerda, selecione a imagem ou o nome do grupo para abrir seus canais. Quem criou o grupo pode escolher, trocar ou remover a imagem. Cada membro aparece com a foto do perfil ou com a inicial. Ao entrar na chamada, você vê os cartões das pessoas que estão nela.
+Na lateral esquerda, passe o mouse sobre uma imagem para ver o nome do grupo ou selecione-a para abrir os canais. A lista **Membros do grupo** mostra cada conta com a foto ou inicial e indica quem está online no Wavecove, inclusive em outro canal. Só os membros têm acesso a essa lista. Ao entrar na chamada, você vê os cartões das pessoas que estão nela. [Ver os controles no Windows](docs/previews/grupo-configuracoes-e-presenca.png)
 
 ![Painel da chamada com três pessoas, os grupos à esquerda e os membros à direita](docs/previews/web-chamada.png)
 
 Para testar com duas contas, crie um grupo compartilhado, adicione a segunda conta e abra o mesmo canal nas duas sessões. O grupo, seus canais e a associação dos membros ficam no banco. O histórico de mensagens de canal e os rascunhos ficam na sessão.
 
-Na chamada do canal, até seis membros podem participar por voz. Use **Compartilhar tela** dentro da chamada para selecionar o que transmitir. Ao parar o compartilhamento, a conversa por voz continua. Trocar de canal ou perder a conexão encerra a participação. As mensagens diretas e a Sala da Cachoeira abrem dentro da própria janela.
+Na chamada do canal, até seis membros podem participar por voz. Você já pode usar **Compartilhar tela** ao entrar sozinho. Escolha a fonte e confira a prévia. Quem entrar depois poderá ver a transmissão. Se os demais saírem, você continua compartilhando até parar ou sair da chamada. Trocar de canal ou perder a conexão encerra a participação. As mensagens diretas e a Sala da Cachoeira abrem dentro da própria janela.
 
 Na versão 1.10, use **⋯ → Responder** para incluir uma citação. Cancelar a citação preserva o texto digitado. Para mencionar alguém, selecione a pessoa em **Membros do grupo** e clique em **Mencionar**. A mensagem aparece no canal para todos que estiverem nele.
 

@@ -190,6 +190,71 @@ class ChatAppTest {
         }
     }
 
+    @Test void membersStayListedAndOwnersCanRenameGroupAndChannelWithoutChangingItsType() throws Exception {
+        try (var host = ChatServer.localAccounts(temporary.resolve("settings"), 0).start()) {
+            String address = "ws://localhost:" + host.port();
+            var ownerApp = new ChatApp(address);
+            var memberApp = new ChatApp(address);
+            var owner = loginForVoice(ownerApp, "Clara");
+            var member = loginForVoice(memberApp, "Otavio");
+            try {
+                sharedGroup(owner, "Otavio");
+                enterSharedGroup(member);
+                awaitFx(() -> onlineMember(owner, "Otavio"));
+                fx(() -> {
+                    assertFalse(member.getScene().lookup("#channelSettings").isVisible());
+                    assertTrue(memberRow(owner, "Otavio").getAccessibleText().contains("online"));
+                    assertNull(owner.getScene().lookup(".compose-shortcuts"));
+                    assertTrue(owner.getScene().lookup("#composer").getAccessibleHelp().contains("Shift+Enter"));
+                    var settings = (MenuButton) owner.getScene().lookup("#manageGroups");
+                    settings.getItems().stream().filter(item -> "renameGroup".equals(item.getId())).findFirst().orElseThrow().fire();
+                    ((TextField) owner.getScene().lookup("#groupEntry")).setText("Navegantes");
+                    ((Button) owner.getScene().lookup("#submitGroup")).fire();
+                    return null;
+                });
+                awaitFx(() -> "Navegantes".equals(((Label) member.getScene().lookup("#selectedGroupName")).getText()));
+                fx(() -> {
+                    var settings = (MenuButton) owner.getScene().lookup("#channelSettings");
+                    settings.getItems().stream().filter(item -> "newChannel".equals(item.getId())).findFirst().orElseThrow().fire();
+                    assertTrue(owner.getScene().lookup("#channelName").getParent().isVisible());
+                    ((ComboBox<?>) owner.getScene().lookup("#channelType")).getSelectionModel().select(1);
+                    ((TextField) owner.getScene().lookup("#channelName")).setText("Rádio");
+                    ((Button) owner.getScene().lookup("#createChannel")).fire();
+                    return null;
+                });
+                awaitFx(() -> owner.getScene().lookup("#voiceChannel") != null);
+                fx(() -> {
+                    var settings = (MenuButton) owner.getScene().lookup("#channelSettings");
+                    settings.getItems().stream().filter(item -> "renameChannel".equals(item.getId())).findFirst().orElseThrow().fire();
+                    ((TextField) owner.getScene().lookup("#groupEntry")).setText("Ponte");
+                    ((Button) owner.getScene().lookup("#submitGroup")).fire();
+                    return null;
+                });
+                awaitFx(() -> "Ponte".equals(((Label) owner.getScene().lookup("#channelHeading")).getText())
+                        && groupSelector(member).getSelectionModel().getSelectedItem().channels().stream()
+                        .anyMatch(ch -> ch.name().equals("Ponte") && ch.voice()));
+                fx(() -> { ((Button) member.getScene().lookup("#signOut")).fire(); return null; });
+                awaitFx(() -> memberRow(owner, "Otavio") != null && !onlineMember(owner, "Otavio"));
+                fx(() -> {
+                    assertTrue(onlineMember(owner, "Clara"));
+                    snapshot(owner, "grupo-configuracoes-e-presenca");
+                    return null;
+                });
+            } finally { fx(() -> { ownerApp.stop(); memberApp.stop(); owner.close(); member.close(); return null; }); }
+        }
+    }
+
+    private static ListCell<?> memberRow(Stage owner, String name) {
+        var list = (ListView<?>) owner.getScene().lookup("#groupMembers");
+        return list.lookupAll(".list-cell:filled").stream().filter(cell -> cell instanceof ListCell<?> row && name.equals(row.getItem()))
+                .map(ListCell.class::cast).findFirst().orElse(null);
+    }
+
+    private static boolean onlineMember(Stage owner, String name) {
+        var row = memberRow(owner, name);
+        return row != null && row.lookup(".member-online") != null;
+    }
+
     private static MenuItem groupPhotoAction(Stage window) {
         return ((MenuButton) window.getScene().lookup("#manageGroups")).getItems().stream()
                 .filter(item -> "editGroupPhoto".equals(item.getId())).findFirst().orElseThrow();
@@ -345,8 +410,6 @@ class ChatAppTest {
                 sharedGroup(caller, "Beto");
                 enterSharedGroup(recipient);
                 fx(() -> {
-                    ((ToggleButton) caller.getScene().lookup("#showGroupMembers")).fire();
-                    ((ToggleButton) recipient.getScene().lookup("#showGroupMembers")).fire();
                     return null;
                 });
                 awaitFx(() -> {
@@ -661,10 +724,23 @@ class ChatAppTest {
         private Screen shared;
         private boolean screenCapable;
 
-        UiVoiceEngine(List<UiVoiceEngine> instances) { instances.add(this); }
+        private final List<UiVoiceEngine> instances;
+        UiVoiceEngine(List<UiVoiceEngine> instances) { this.instances = instances; }
+
+        @Override public ScreenPreview createScreenPreview() {
+            return new ScreenPreview() {
+                @Override public CompletableFuture<List<Screen>> screens() { return UiVoiceEngine.this.screens(); }
+                @Override public CompletableFuture<Void> start(Screen selected, Consumer<Frame> frames, Runnable ended) {
+                    frames.accept(screenSample());
+                    return CompletableFuture.completedFuture(null);
+                }
+                @Override public void close() { }
+            };
+        }
 
         @Override public void enableScreenSharing(boolean supported) { screenCapable = supported; }
         @Override public void start(VoiceConfig config, Consumer<String> signals, Consumer<String> states) {
+            instances.add(this);
             this.states = states;
             this.signals = signals;
             states.accept("connected");
@@ -811,7 +887,6 @@ class ChatAppTest {
                 sharedGroup(a, "Beto", "Coral");
                 enterSharedGroup(b);
                 enterSharedGroup(c);
-                fx(() -> { ((ToggleButton) a.getScene().lookup("#showGroupMembers")).fire(); return null; });
                 awaitFx(() -> {
                     var members = (ListView<?>) a.getScene().lookup("#groupMembers");
                     return members.lookupAll(".list-cell:filled").stream().anyMatch(cell ->
@@ -819,9 +894,8 @@ class ChatAppTest {
                             && row.lookup(".profile-avatar-photo") instanceof ImageView image && image.getImage() != null);
                 });
                 fx(() -> {
-                    ((ToggleButton) a.getScene().lookup("#showGroupMembers")).fire();
                     var scene = a.getScene();
-                    assertTrue(scene.lookup("#channelCall").isVisible());
+                    assertFalse(scene.lookup("#channelCall").isVisible());
                     ((ComboBox<?>) scene.lookup("#channelType")).getSelectionModel().select(1);
                     ((TextField) scene.lookup("#channelName")).setText("Convés");
                     ((Button) scene.lookup("#createChannel")).fire();
@@ -848,18 +922,23 @@ class ChatAppTest {
                 fx(() -> {
                     assertTrue(c.getScene().lookup("#callTiles").lookupAll(".call-tile").isEmpty());
                     ((Button) a.getScene().lookup("#channelCallMute")).fire();
-                    ((Button) b.getScene().lookup("#channelCallAction")).fire();
                     return null;
                 });
-                awaitFx(() -> first.size() == 1 && second.size() == 1);
                 awaitFx(() -> a.getScene().lookup("#channelShareScreen").isVisible());
                 fx(() -> { ((Button) a.getScene().lookup("#channelShareScreen")).fire(); return null; });
                 awaitFx(() -> javafx.stage.Window.getWindows().stream().anyMatch(w -> "screenPicker".equals(w.getScene().getRoot().getId())));
                 fx(() -> {
-                    assertNull(first.getFirst().shared);
+                    assertTrue(first.isEmpty());
                     var dialog = screenPicker();
                     ((ComboBox<?>) dialog.lookup(".combo-box")).getSelectionModel().select(1);
                     ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+                    return null;
+                });
+                awaitFx(() -> a.getScene().lookup("#localScreenImage") instanceof ImageView local && local.getImage() != null);
+                fx(() -> {
+                    assertTrue(first.isEmpty() && second.isEmpty());
+                    snapshot(a, "tela-compartilhada-sozinho");
+                    ((Button) b.getScene().lookup("#channelCallAction")).fire();
                     return null;
                 });
                 awaitFx(() -> b.getScene().lookup("#watchScreen-Alice") != null);
@@ -883,10 +962,8 @@ class ChatAppTest {
                     snapshot(b, "painel-chamada-com-tela");
                     assertNodesFit(b, "#channelHeading", "#callTile-Beto", "#channelScreenImage", "#channelCallAction");
                     assertTrue(first.stream().allMatch(peer -> new VoiceEngine.Screen(2, "Monitor 2").equals(peer.shared)));
-                    ((Button) a.getScene().lookup("#channelShareScreen")).fire();
                     return null;
                 });
-                awaitFx(() -> b.getScene().lookup("#channelScreenImage") == null && c.getScene().lookup("#watchScreen-Alice") == null);
                 awaitFx(() -> first.size() == 2 && second.size() == 2 && third.size() == 2);
                 fx(() -> {
                     assertTrue(first.stream().allMatch(peer -> peer.muted));
@@ -902,6 +979,11 @@ class ChatAppTest {
                 });
                 awaitFx(() -> second.stream().allMatch(peer -> peer.closed) && first.stream().allMatch(peer -> peer.closed));
                 fx(() -> {
+                    assertNotNull(a.getScene().lookup("#localScreenImage"));
+                    var sharing = (Button) a.getScene().lookup("#channelShareScreen");
+                    assertEquals("Parar compartilhamento", sharing.getText());
+                    sharing.fire();
+                    assertNull(a.getScene().lookup("#localScreenImage"));
                     ((Button) a.getScene().lookup("#channelCallAction")).fire();
                     assertEquals("Chamada de voz do canal", ((Label) a.getScene().lookup("#channelCallStatus")).getText());
                     assertTrue(a.getScene().getRoot().lookupAll(".call-tile").isEmpty());
@@ -1071,7 +1153,6 @@ class ChatAppTest {
                 sharedGroup(sender, "Convidada");
                 fx(() -> { ((Button) receiver.getScene().lookup("#signOut")).fire(); return null; });
                 fx(() -> {
-                    ((ToggleButton) sender.getScene().lookup("#showGroupMembers")).fire();
                     assertTrue(((ListView<?>) sender.getScene().lookup("#groupMembers")).getItems().contains("Convidada"));
                     assertFalse(((Label) sender.getScene().lookup("#conversationInfo")).getText().contains("online"));
                     ((TextField) sender.getScene().lookup("#channelName")).setText("amigos");

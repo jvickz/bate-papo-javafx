@@ -74,6 +74,31 @@ final class DirectAccess implements AutoCloseable {
                 .thenApply(bytes -> decode(bytes, Channel.class));
     }
 
+    record Presence(List<String> online) {}
+
+    CompletableFuture<Presence> presence(String group) {
+        return request("/groups/" + Protocol.validateChannel(group) + "/presence", null, 65536)
+                .thenApply(bytes -> decode(bytes, Presence.class));
+    }
+
+    CompletableFuture<Group> renameGroup(String group, String name) {
+        return rename("/groups/" + Protocol.validateChannel(group), name, Group.class);
+    }
+
+    CompletableFuture<Channel> renameChannel(String group, String channel, String name) {
+        return rename("/groups/" + Protocol.validateChannel(group) + "/channels/" + Protocol.validateChannel(channel),
+                name, Channel.class);
+    }
+
+    private <T> CompletableFuture<T> rename(String path, String name, Class<T> result) {
+        try {
+            var body = HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(java.util.Map.of("name", name)));
+            return exchange(path, body, "application/json", 65536, null, "PATCH").thenApply(response -> decode(response.body(), result));
+        } catch (IOException ex) {
+            return CompletableFuture.failedFuture(ex);
+        }
+    }
+
     CompletableFuture<Group> addMember(String group, String user) {
         return request("/groups/" + Protocol.validateChannel(group) + "/members", java.util.Map.of("username", user), 65536)
                 .thenApply(bytes -> decode(bytes, Group.class));
@@ -219,6 +244,11 @@ final class DirectAccess implements AutoCloseable {
 
     private CompletableFuture<HttpResponse<byte[]>> exchange(String path, HttpRequest.BodyPublisher payload,
                                                                String contentType, int limit, String tag) {
+        return exchange(path, payload, contentType, limit, tag, payload == null ? "GET" : "POST");
+    }
+
+    private CompletableFuture<HttpResponse<byte[]>> exchange(String path, HttpRequest.BodyPublisher payload,
+                                                               String contentType, int limit, String tag, String method) {
         try {
             var request = HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(25))
                     .header("Authorization", "Bearer " + token);
@@ -226,7 +256,7 @@ final class DirectAccess implements AutoCloseable {
             if (path.startsWith("/direct/messages/")) request.header(DirectChat.IMAGE_HISTORY_HEADER, "1");
             if (tag != null) request.header("If-None-Match", tag);
             if (contentType != null) request.header("Content-Type", contentType);
-            if (payload != null) request.POST(payload);
+            if (payload != null) request.method(method, payload);
             var pending = http.sendAsync(request.build(), ignored -> new LimitedBody(limit));
             return pending.copy().orTimeout(25, TimeUnit.SECONDS).handle((response, failure) -> {
                 if (failure != null) {

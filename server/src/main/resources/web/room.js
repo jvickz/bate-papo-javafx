@@ -100,7 +100,7 @@
             title="Anexar foto JPG/PNG (5 MB) ou vídeo MP4 (15 MB)">Anexar</button>
           <textarea id="room-text" rows="2" placeholder="Escreva uma mensagem privada…" aria-describedby="room-count"></textarea>
           <button type="submit" id="room-send" class="room-primary">Enviar</button></div>
-          <div class="room-compose-meta"><span>Enter envia · Shift + Enter quebra a linha</span><span id="room-count"></span></div>
+          <div class="room-compose-meta"><span id="room-count"></span></div>
           <p id="room-media-status" role="status"></p>
         </form>
         <footer class="room-foot"><div><strong id="room-policy">Sessão temporária</strong>

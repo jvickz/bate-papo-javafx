@@ -31,6 +31,7 @@
   let sending = null;
   let responseTimer;
   let watchdog;
+  let presence = null;
 
   function currentGroup() {
     return groups.find(group => group.channels.some(item => item.id === channel));
@@ -45,17 +46,61 @@
 
   function nameOfChannel(id) { return channelById(id)?.name || ""; }
 
-  async function groupRequest(owner, path = "/groups", body) {
+  async function groupRequest(owner, path = "/groups", body, method = body ? "POST" : "GET", signal) {
     const response = await fetch(path, {
-      method: body ? "POST" : "GET", credentials: "omit", redirect: "error", cache: "no-store",
+      method, credentials: "omit", redirect: "error", cache: "no-store",
       headers: {Authorization: "Bearer " + owner.token, "X-Wavecove-Channel-Types": "1",
         ...(body ? {"Content-Type": "application/json"} : {})},
-      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000)
+      body: body ? JSON.stringify(body) : undefined, signal: signal ?? AbortSignal.timeout(30000)
     });
     const data = await response.json();
     if (response.status === 401 && session === owner) resetAccount("Sua sessão expirou. Entre novamente.");
     if (!response.ok) throw new Error(data.error || "Não foi possível acessar o grupo.");
     return data;
+  }
+
+  function paintPresence() {
+    for (const badge of el("group-members").querySelectorAll(".member-presence")) {
+      const name = badge.dataset.user.toLowerCase();
+      const online = presence?.members?.has(name) ? presence.online?.has(name) : undefined;
+      const label = online === undefined ? "Disponibilidade desconhecida" : online ? "Online" : "Offline";
+      badge.dataset.online = String(online);
+      badge.setAttribute("aria-label", label);
+      badge.title = label;
+    }
+  }
+
+  function followPresence() {
+    const id = state === "online" && session ? currentGroup()?.id : null;
+    if (presence && presence.id === id && presence.owner === session) { paintPresence(); return; }
+    if (presence) { presence.controller.abort(); clearTimeout(presence.timer); }
+    presence = null;
+    paintPresence();
+    if (!id) return;
+    const watch = {id, owner: session, controller: new AbortController()};
+    presence = watch;
+    async function poll() {
+      const members = new Set((currentGroup()?.members || []).map(name => name.toLowerCase()));
+      try {
+        const data = await groupRequest(watch.owner, "/groups/" + id + "/presence", undefined, "GET",
+          AbortSignal.any([watch.controller.signal, AbortSignal.timeout(8000)]));
+        if (presence !== watch) return;
+        watch.members = members;
+        watch.online = new Set(data.online.map(name => name.toLowerCase()));
+      } catch {
+        if (presence !== watch) return;
+        watch.online = null;
+      }
+      paintPresence();
+      watch.timer = setTimeout(poll, 8000);
+    }
+    void poll();
+  }
+
+  function syncNameField(input, id, name) {
+    if (input.dataset.target !== id || input.value === input.defaultValue) input.value = name;
+    input.defaultValue = name;
+    input.dataset.target = id;
   }
 
   async function loadGroups(owner) {
@@ -68,6 +113,7 @@
 
   function showGroups() {
     const selected = currentGroup();
+    hideGroupTooltip();
     const focusedGroup = document.activeElement?.dataset.group;
     el("group-list").replaceChildren(...groups.map(group => {
       const li = document.createElement("li");
@@ -81,18 +127,28 @@
     }));
     el("group-members").replaceChildren(...(selected?.members || []).map(name => {
       const li = document.createElement("li");
-      li.append(photos.profile(name), node("span", "", "@" + name));
+      const portrait = node("span", "member-portrait", "");
+      const badge = node("span", "member-presence", "");
+      badge.dataset.user = name;
+      badge.setAttribute("role", "img");
+      portrait.append(photos.profile(name), badge);
+      li.append(portrait, node("span", "", "@" + name));
       return li;
     }));
+    followPresence();
     const owns = selected && selected.owner.toLowerCase() === session?.name.toLowerCase();
     el("member-form").hidden = !owns || selected.personal;
     el("channel-form").closest("details").hidden = !owns;
-    el("group-photo-editor").hidden = !owns;
+    el("group-settings").hidden = el("channel-settings").hidden = !owns;
+    syncNameField(el("group-new-name"), selected?.id || "", selected?.name || "");
+    syncNameField(el("channel-new-name"), channel || "", nameOfChannel(channel));
     el("group-photo-remove").hidden = !selected || !photos?.hasGroup(selected.id);
     el("channel-context").textContent = selected ? selected.name + (selected.personal ? " · Grupo pessoal" : " · Grupo privado") : "";
     const voice = channelById(channel)?.type === "voice";
     el("channel-title").textContent = channel ? (voice ? "Voz · " : "#") + nameOfChannel(channel) : "Canais";
+    editor.placeholder = "Mensagem em #" + nameOfChannel(channel);
     el("channel-voice").classList.toggle("voice-room", voice);
+    el("channel-voice").hidden = !voice;
     el("text-feed").hidden = el("text-compose").hidden = voice;
     showChannels();
     refreshControls();
@@ -214,7 +270,7 @@
     const usable = online && !sending && !groupBusy;
     for (const button of el("group-list").querySelectorAll("button")) button.disabled = !usable;
     el("group-photo-pick").disabled = el("group-photo-remove").disabled = !usable;
-    for (const form of [el("group-form"), el("member-form")]) {
+    for (const form of [el("group-form"), el("member-form"), el("group-rename-form"), el("channel-rename-form")]) {
       for (const control of form.elements) control.disabled = !usable;
     }
     el("channel-type").disabled = el("channel-create").disabled = !usable;
@@ -241,6 +297,7 @@
     if (sending) reason += " A entrega da última mensagem ficou sem confirmação.";
     clearResponse();
     setState("offline");
+    followPresence();
     window.WavecoveVoice?.reset();
     el("chat-notice").textContent = reason;
   }
@@ -266,7 +323,8 @@
     el("group-name").value = el("member-name").value = "";
     el("group-status").textContent = el("member-status").textContent = "";
     el("group-photo-file").value = el("group-photo-status").textContent = "";
-    el("group-photo-editor").open = false;
+    el("group-settings").open = el("channel-settings").open = false;
+    el("group-rename-status").textContent = el("channel-rename-status").textContent = "";
     editor.value = "";
     el("channel-name").value = "";
     el("self-name").textContent = "";
@@ -367,7 +425,10 @@
       return;
     }
     if (state !== "online") return;
-    if (event.type.startsWith("conf")) { window.WavecoveVoice?.receive(event); return; }
+    if (event.type.startsWith("conf")) {
+      if (channelById(channel)?.type === "voice") window.WavecoveVoice?.receive(event);
+      return;
+    }
     // The initial WS catalog can include invitations received between GET /groups and hello.
     let catalogChanged = false;
     if (event.type === "channels" && initialCatalog && Array.isArray(event.users)) {
@@ -388,7 +449,8 @@
       clearResponse();
       channel = event.channel;
       el("group-photo-status").textContent = "";
-      el("group-photo-editor").open = false;
+      el("group-settings").open = el("channel-settings").open = false;
+      el("group-rename-status").textContent = el("channel-rename-status").textContent = "";
       el("chat-notice").textContent = "";
       el("member-status").textContent = el("member-name").value = "";
       renderChannel();
@@ -397,6 +459,7 @@
       return;
     }
     if (event.channel !== channel) return;
+    if (channelById(channel)?.type === "voice") return;
     switch (event.type) {
       case "message":
         if (typeof event.name !== "string" || typeof event.text !== "string") return;
@@ -486,10 +549,12 @@
   }
 
   function openConversation() {
-    window.WavecoveVoice.configure({
+    followPresence();
+    if (channelById(channel)?.type === "voice") window.WavecoveVoice.configure({
       send: transmit, username: session.name, channel, mount: el("channel-voice"),
       avatar: photos.profile, refreshAvatar: photos.refreshProfile
     });
+    else window.WavecoveVoice.reset();
     if (!el("channel-workspace").hidden && !el("chat-view").hidden) {
       (el("text-compose").hidden ? el("channel-voice").querySelector("button") : editor)?.focus();
     }
@@ -497,7 +562,6 @@
 
   function renderChannel() {
     showGroups();
-    editor.placeholder = "Mensagem em #" + nameOfChannel(channel);
     editor.value = drafts.get(channel) || "";
     showHistory();
     refreshControls();
@@ -564,6 +628,75 @@
     const group = groups.find(item => item.id === id);
     if (group && group !== currentGroup() && group.channels.length) requestChange(group.channels[0].id);
   });
+
+  function hideGroupTooltip() {
+    el("group-tooltip").hidden = true;
+    el("group-list").querySelector("[aria-describedby]")?.removeAttribute("aria-describedby");
+  }
+  function showGroupTooltip(event) {
+    const button = event.target.closest("button[data-group]");
+    if (!button || button.disabled) return;
+    hideGroupTooltip();
+    const tooltip = el("group-tooltip");
+    tooltip.textContent = button.querySelector(".group-label").textContent;
+    tooltip.hidden = false;
+    button.setAttribute("aria-describedby", tooltip.id);
+    const rect = button.getBoundingClientRect();
+    tooltip.style.left = Math.max(8, Math.min(rect.left, innerWidth - tooltip.offsetWidth - 8)) + "px";
+    tooltip.style.top = (rect.bottom + tooltip.offsetHeight + 8 < innerHeight
+      ? rect.bottom + 3 : Math.max(4, rect.top - tooltip.offsetHeight - 3)) + "px";
+  }
+  el("group-list").addEventListener("pointerover", showGroupTooltip);
+  el("group-list").addEventListener("focusin", showGroupTooltip);
+  el("group-list").addEventListener("pointerout", event => {
+    if (event.target.closest("button")?.contains(event.relatedTarget)) return;
+    const focused = el("group-list").querySelector("button:focus-visible");
+    if (focused) showGroupTooltip({target: focused});
+    else hideGroupTooltip();
+  });
+  el("group-list").addEventListener("focusout", hideGroupTooltip);
+  el("group-list").addEventListener("keydown", event => { if (event.key === "Escape") hideGroupTooltip(); });
+  document.querySelector(".channel-rail").addEventListener("scroll", hideGroupTooltip, {passive: true});
+  window.addEventListener("resize", hideGroupTooltip);
+
+  async function rename(event) {
+    event.preventDefault();
+    const owner = session, group = currentGroup();
+    if (!owner || !group || state !== "online" || groupBusy || change || sending ||
+        group.owner.toLowerCase() !== owner.name.toLowerCase()) return;
+    const groupName = event.currentTarget === el("group-rename-form");
+    const input = el(groupName ? "group-new-name" : "channel-new-name");
+    const name = input.value.trim();
+    const status = el(groupName ? "group-rename-status" : "channel-rename-status");
+    if (!name || Array.from(name).length > 48) {
+      status.textContent = "Use de 1 a 48 caracteres no nome.";
+      input.focus();
+      return;
+    }
+    groupBusy = true;
+    status.textContent = "";
+    refreshControls();
+    try {
+      const path = "/groups/" + group.id + (groupName ? "" : "/channels/" + channel);
+      const updated = await groupRequest(owner, path, {name}, "PATCH");
+      if (owner !== session) return;
+      ++groupVersion;
+      const current = groups.find(item => item.id === group.id);
+      if (groupName) current.name = updated.name;
+      else current.channels.find(item => item.id === updated.id).name = updated.name;
+      input.value = updated.name;
+      showGroups();
+      status.textContent = groupName ? "Nome do grupo atualizado." : "Nome do canal atualizado.";
+      await loadGroups(owner);
+    } catch (error) {
+      if (owner === session) status.textContent = error instanceof TypeError || error.name === "TimeoutError"
+        ? "Falha na conexão. Confira o nome antes de tentar novamente." : error.message;
+    } finally {
+      if (owner === session) { groupBusy = false; refreshControls(); }
+    }
+  }
+  el("group-rename-form").addEventListener("submit", rename);
+  el("channel-rename-form").addEventListener("submit", rename);
 
   async function editPhoto(file) {
     const owner = session;

@@ -1,4 +1,4 @@
-WAVECOVE 1.16.0 — WINDOWS x64
+WAVECOVE 1.17.0 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -14,15 +14,15 @@ WAVECOVE 1.16.0 — WINDOWS x64
 
 3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wavecove.
 
-4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Selecione o grupo e o canal na lateral. Quem criou o grupo pode dar nome a outro canal e escolher Texto ou Voz. Membros do grupo mostra todas as contas que pertencem a ele.
+4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Passe o mouse sobre a imagem do grupo para ver o nome. Em Configurações do grupo, o dono pode alterar o nome e a imagem. Em Configurações do canal, use Renomear canal ou Criar canal. Ao criar, escolha Texto ou Voz.
 
-5. Use um canal de texto para enviar mensagens e um canal de voz para se reunir. Entre na chamada coletiva e clique em Compartilhar tela para escolher o que mostrar. Até seis pessoas podem participar da chamada.
+5. Use um canal de texto para enviar mensagens e arquivos. Em um canal de voz, entre na chamada e clique em Compartilhar tela. Você pode começar sozinho, escolher o monitor e conferir a prévia. Quem entrar depois poderá ver a tela. Até seis pessoas podem participar da chamada.
 
 FOTO DE PERFIL
 
 Os grupos aparecem na lateral esquerda com a imagem que o dono escolheu.
 Abra o grupo e use a opção de editar sua imagem no menu de gerenciamento.
-Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial.
+Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial. A lista fica visível e indica quem está online no Wavecove, mesmo em outro canal.
 Durante uma chamada, o painel mostra a foto e o nome de quem entrou nela.
 
 Na lateral, clique em Foto de perfil abaixo do seu nome. Escolha uma foto

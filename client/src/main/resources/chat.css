@@ -348,16 +348,6 @@
 .message-composer .button.compose-attach:hover { -fx-background-color: #2c5261; }
 .message-composer .button.compose-attach:focused { -fx-border-color: #9ce9dc; }
 .message-composer .compose-details { -fx-padding: 0 2; }
-.message-composer .compose-shortcuts .label { -fx-font-size: 11px; -fx-text-fill: #acc2cb; }
-.message-composer .compose-shortcuts .compose-key {
-    -fx-font-family: "Consolas";
-    -fx-text-fill: #d0e1e5;
-    -fx-background-color: #162a37;
-    -fx-border-color: #34505f;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
-    -fx-padding: 0 4;
-}
 .message-composer .compose-count { -fx-font-size: 11px; -fx-text-fill: #b0c6ce; }
 .message-composer .compose-count:near-limit { -fx-text-fill: #ffd297; }
 .message-composer .compose-count:over-limit { -fx-text-fill: #ffafa5; -fx-font-weight: bold; }
@@ -528,19 +518,18 @@
 
 .group-navigation, .group-navigation > .viewport { -fx-background-color: #0b1926; }
 .group-navigation { -fx-padding: 0; -fx-border-width: 0; }
-#manageGroups, #channelType, #showGroupMembers {
+#manageGroups, #channelType, #channelSettings {
     -fx-background-color: #152b3a;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
     -fx-border-color: #345361;
 }
-#channelType .list-cell, #showGroupMembers, #manageGroups .label { -fx-text-fill: #d2e9eb; }
+#channelType .list-cell, #channelSettings .label, #manageGroups .label { -fx-text-fill: #d2e9eb; }
 #channelType .list-view { -fx-background-color: #142733; }
-#channelType .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
-#manageGroups .context-menu .label { -fx-text-fill: #d2e9eb; }
-#manageGroups .context-menu { -fx-background-color: #142733; }
+#channelType .arrow, #channelSettings .arrow, #manageGroups .arrow { -fx-background-color: #9cd8d5; }
+#channelSettings .context-menu .label, #manageGroups .context-menu .label { -fx-text-fill: #d2e9eb; }
+#channelSettings .context-menu, #manageGroups .context-menu { -fx-background-color: #142733; }
 
-#showGroupMembers:selected { -fx-background-color: #25434a; -fx-border-color: #77c3b2; }
 #channelType .list-cell { -fx-padding: 4 2 4 5; }
 .voice-channel {
     -fx-padding: 18;
@@ -626,3 +615,5 @@
     -fx-background-radius: 4;
     -fx-border-radius: 4;
 }
+
+.member-online { -fx-text-fill: #9dddb1; -fx-font-size: 10px; }

@@ -336,6 +336,8 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             }""")
         a.get_by_role("button", name="Entrar na chamada", exact=True).click()
         a.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        video_received(a, "Marina")
+        expect(a.locator(".conference-people li")).to_have_count(1)
         for page in (b, c):
             expect(page.locator(".conference-people li")).to_have_count(0)
             page.get_by_role("button", name="Entrar na chamada", exact=True).click()
@@ -361,15 +363,26 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             capture(page, screenshots, "web-chamada.png" if page == a else "web-chamada-mobile.png")
         a.get_by_role("button", name="Compartilhar tela", exact=True).click()
         video_received(c, "Marina")
-        select_channel(a, "# trilhas")
-        for page in (b, c):
-            expect(page.get_by_label("Tela de @Marina")).to_have_count(0)
-        assert a.evaluate("testDisplayTrack.readyState === 'ended'")
         for page in (b, c):
             page.get_by_role("button", name="Sair da chamada", exact=True).click()
+            expect(page.get_by_label("Tela de @Marina")).to_have_count(0)
+        expect(a.locator(".conference-people li")).to_have_count(1)
+        video_received(a, "Marina")
+        assert a.evaluate("testDisplayTrack.readyState === 'live'")
+        # Verify continuing solo playback through the server's three-second rejoin interval.
+        solo = a.locator('.conference-screens figure[data-owner="Marina"] video')
+        before = solo.evaluate("video => video.currentTime")
+        a.wait_for_function("""before => document.querySelector('.conference-screens video').currentTime > before + 3.2""",
+                            arg=before)
+        b.get_by_role("button", name="Entrar na chamada", exact=True).click()
+        video_received(b, "Marina")
+        select_channel(a, "# trilhas")
+        expect(b.get_by_label("Tela de @Marina")).to_have_count(0)
+        assert a.evaluate("testDisplayTrack.readyState === 'ended'")
+        b.get_by_role("button", name="Sair da chamada", exact=True).click()
         select_channel(b, "# trilhas")
         expect(a.locator("#text-compose")).to_be_visible()
-        expect(a.get_by_role("button", name="Entrar na chamada", exact=True)).to_be_visible()
+        expect(a.get_by_role("button", name="Entrar na chamada", exact=True)).to_have_count(0)
 
 
 def exercise(browser, url, screenshots):
@@ -394,8 +407,16 @@ def exercise(browser, url, screenshots):
             expect(page.locator("#group-members li")).to_have_count(1)
             expect(page.locator("#group-list button")).to_have_count(1)
             expect(page.locator("#channel-title")).to_have_text("#geral")
-        personal_note = "Anotação da Marina no espaço pessoal."
-        send_channel(a, personal_note)
+            expect(page.locator("#channel-voice")).to_be_hidden()
+            expect(page.locator("#text-compose")).not_to_contain_text("Shift")
+            expect(page.locator("#group-members").get_by_role("img", name="Online", exact=True)).to_be_visible()
+        personal_note = "Anotação da Marina\nno espaço pessoal."
+        a.locator("#message-input").fill("Anotação da Marina")
+        a.locator("#message-input").press("Shift+Enter")
+        a.locator("#message-input").press_sequentially("no espaço pessoal.")
+        expect(a.locator("#message-input")).to_have_value(personal_note)
+        a.locator("#message-input").press("Enter")
+        expect(a.locator("#messages .own").get_by_text(personal_note, exact=True)).to_be_visible()
         expect(b.locator("#messages").get_by_text(personal_note, exact=True)).to_have_count(0)
         a.locator(".group-create > summary").click()
         a.locator("#group-name").fill("Turma da trilha")
@@ -407,15 +428,49 @@ def exercise(browser, url, screenshots):
         a.locator("#member-form button").click()
         expect(a.locator("#group-members")).to_contain_text("@Caio")
         expect(b.locator("#group-list button")).to_have_count(2)
+        # Caio is connected to his personal group. His presence is still visible to this group.
+        expect(a.locator(".member-presence[data-user=Caio]")).to_have_attribute("aria-label", "Online", timeout=20000)
         group_button(b, "Turma da trilha").click()
         expect(b.locator("#channel-context")).to_contain_text("Turma da trilha")
         for page in (a, b):
             expect(group_button(page, "Turma da trilha")).to_have_attribute("aria-current", "page")
             expect(page.locator("#group-members li")).to_have_text(["@Caio", "@Marina"])
             expect(page.get_by_text("Online no canal")).to_have_count(0)
-        expect(b.locator("#group-photo-editor")).to_be_hidden()
+        expect(b.locator("#group-settings")).to_be_hidden()
+        expect(b.locator("#channel-settings")).to_be_hidden()
         expect(b.locator("#group-members li", has_text="@Marina").locator("img")).to_have_count(1)
-        a.locator("#group-photo-editor summary").click()
+        # Simulate a late response that arrives despite cancellation after switching groups.
+        personal = group_button(a, "Meu espaço")
+        a.evaluate("""id => {
+          const original = window.fetch;
+          window.fetch = (url, options) => {
+            if (url !== '/groups/' + id + '/presence') return original(url, options);
+            window.fetch = original;
+            return new Promise(resolve => { window.finishOldPresence = () => resolve(Response.json({online: []})); });
+          };
+        }""", personal.get_attribute("data-group"))
+        personal.click()
+        a.wait_for_function("typeof window.finishOldPresence === 'function'")
+        group_button(a, "Turma da trilha").click()
+        caio_presence = a.locator(".member-presence[data-user=Caio]")
+        expect(caio_presence).to_have_attribute("aria-label", "Online")
+        a.evaluate("async () => { finishOldPresence(); await new Promise(resolve => setTimeout(resolve, 0)); }")
+        expect(caio_presence).to_have_attribute("aria-label", "Online")
+        a.locator("#group-settings summary").click()
+        long_name = "Turma da trilha que compartilha os mapas"
+        a.locator("#group-new-name").fill(long_name)
+        a.locator("#group-rename-form button").click()
+        expect(group_button(b, long_name)).to_have_attribute("aria-current", "page")
+        group_button(a, long_name).hover()
+        expect(a.get_by_role("tooltip")).to_have_text(long_name)
+        a.mouse.move(2, 2)
+        group_button(a, long_name).focus()
+        expect(a.get_by_role("tooltip")).to_have_text(long_name)
+        group_button(a, long_name).press("Escape")
+        expect(a.get_by_role("tooltip")).to_be_hidden()
+        a.locator("#group-new-name").fill("Turma da trilha")
+        a.locator("#group-rename-form button").click()
+        expect(group_button(b, "Turma da trilha")).to_be_visible()
         source = ROOT / "server/src/main/resources/web/waterfall.png"
         a.locator("#group-photo-file").set_input_files(source)
         for page in (a, b):
@@ -431,7 +486,8 @@ def exercise(browser, url, screenshots):
         }""")
         a.locator("#group-photo-file").set_input_files({"name":"grupo.jpg", "mimeType":"image/jpeg", "buffer":base64.b64decode(jpeg)})
         expect(group_button(b, "Turma da trilha").locator("img")).to_be_visible()
-        a.locator("#group-photo-editor summary").click()
+        capture(a, screenshots, "web-configuracoes-grupo.png")
+        a.locator("#group-settings summary").click()
         hello = "Alguém já passou pela trilha da cachoeira?"
         reply = "Passei ontem. A vista lá de cima vale a caminhada!"
         send_channel(a, hello)
@@ -441,9 +497,16 @@ def exercise(browser, url, screenshots):
         capture(a, screenshots, "web-geral.png")
 
         a.locator("details.create-channel > summary").click()
-        a.locator("#channel-name").fill("trilhas")
+        a.locator("#channel-name").fill("percursos")
         a.locator("#channel-create").click()
+        expect(a.locator("#channel-title")).to_have_text("#percursos")
+        a.locator("#channel-settings summary").click()
+        a.locator("#channel-new-name").fill("trilhas")
+        a.locator("#channel-rename-form button").click()
         expect(a.locator("#channel-title")).to_have_text("#trilhas")
+        capture(a, screenshots, "web-configuracoes-canal.png")
+        a.locator("#channel-settings summary").click()
+        expect(a.locator(".member-presence[data-user=Caio]")).to_have_attribute("aria-label", "Online", timeout=20000)
         expect(b.locator("#group-members li")).to_have_text(["@Caio", "@Marina"])
         restricted = "Podemos combinar a caminhada por aqui."
         send_channel(a, restricted)
@@ -481,6 +544,7 @@ def exercise(browser, url, screenshots):
         b.locator("#logout-button").click()
         expect(b.locator("#auth-view")).to_be_visible()
         expect(a.locator("#group-members")).to_contain_text("@Caio")
+        expect(a.locator(".member-presence[data-user=Caio]")).to_have_attribute("aria-label", "Offline", timeout=20000)
         a.locator("#add-friend").click()
         expect(a.locator("#channel-workspace")).to_be_hidden()
         expect(a.locator("dialog[open]")).to_have_count(0)
@@ -492,7 +556,7 @@ def exercise(browser, url, screenshots):
         a.locator(".dm-friends").get_by_role("button", name="@Caio", exact=True).click()
         private = "Caio, te mandei o ponto de encontro por aqui."
         a.locator("#dm-text").fill(private)
-        a.locator(".dm-compose button[type=submit]").click()
+        a.locator("#dm-text").press("Enter")
         expect(a.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
         cave = a.locator(".dm-feed canvas")
         expect(cave).to_have_attribute("data-scene", "cave")

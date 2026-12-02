@@ -59,7 +59,16 @@ def check_audio(page, count):
 
 
 def join_call(page):
-    page.get_by_role("button", name="Entrar na chamada", exact=True).click()
+    enter = page.get_by_role("button", name="Entrar na chamada", exact=True)
+    enter.click()
+    people = page.locator(".conference-people li").first
+    retry = page.get_by_text("Aguarde um instante antes de entrar novamente.", exact=True)
+    expect(people.or_(retry).first).to_be_visible()
+    if retry.is_visible():
+        # The server limits repeat joins on the same connection to one every three seconds.
+        time.sleep(3.1)
+        enter.click()
+        expect(people).to_be_visible()
 
 
 def expect_screen(page, owner, color):
@@ -91,6 +100,8 @@ def check_windows(url, jar, host, pages, browser_name):
     }).json()
     channels = next(g for g in groups if g["name"] == "Equipe de voz")["channels"]
     channel = next(c["id"] for c in channels if c["type"] == "voice")
+    for page in pages[:-1]:
+        page.get_by_role("button", name="Sair da chamada", exact=True).click()
     java = Path(web["java_launcher"]())
     jar = jar.resolve()
     classpath = os.pathsep.join(map(str, [jar, jar.parent / "lib/*"]))
@@ -111,16 +122,28 @@ def check_windows(url, jar, host, pages, browser_name):
             proc.stdin.flush()
         try:
             command(token)
+            command("solo")
+            assert result.get(timeout=45) == "WINDOWS_SOLO", "Windows did not join the empty voice channel"
+            command("share")
+            assert result.get(timeout=60) == "WINDOWS_PREVIEW_OK", "Windows solo preview did not show the selected screen"
+            for page in pages[:-1]:
+                join_call(page)
+                expect_screen(page, name, "red")
+            command("audio")
             assert result.get(timeout=55) == "WINDOWS_AUDIO_OK", "Windows did not receive audio from each browser"
             for page in pages[:-1]:
                 check_audio(page, len(pages) - 1)
+            for page in pages[:-1]:
+                page.get_by_role("button", name="Sair da chamada", exact=True).click()
+            command("solo")
+            assert result.get(timeout=45) == "WINDOWS_SOLO", "The Windows presenter did not stay in the channel"
+            for page in pages[:-1]:
+                join_call(page)
+                expect_screen(page, name, "red")
             host.get_by_role("button", name="Compartilhar tela", exact=True).click()
             expect_screen(pages[1], browser_name, "green")
             command("receive")
             assert result.get(timeout=60) == "WINDOWS_VIDEO_OK", "Windows failed to render the browser screen"
-            command("share")
-            for page in pages[:-1]:
-                expect_screen(page, name, "red")
             # Join while both parties are presenting, then stop each independently.
             join_call(pages[-1])
             for page in pages:
@@ -132,6 +155,7 @@ def check_windows(url, jar, host, pages, browser_name):
                 expect(page.locator(f'figure[data-owner="{browser_name}"]')).to_have_count(0)
                 expect_screen(page, name, "red")
             command("stop")
+            assert result.get(timeout=45) == "WINDOWS_STOPPED", "Windows did not close its own preview"
             for page in pages:
                 expect(page.locator(f'figure[data-owner="{name}"]')).to_have_count(0)
                 check_audio(page, len(pages))
@@ -141,7 +165,7 @@ def check_windows(url, jar, host, pages, browser_name):
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        print("OK: Windows and browsers decoded each other's screens, including a late joiner. Stopping screen sharing preserved audio.")
+        print("OK: Windows previewed its screen alone. Browsers decoded it on join and after everyone left and returned. Windows decoded the browser screen. Stopping either share preserved audio.")
 
 
 def main():

@@ -75,13 +75,9 @@ final class MessageComposer extends VBox {
         send.setMinWidth(Region.USE_PREF_SIZE);
         surface.getChildren().addAll(editor, send);
 
-        var spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        var hints = new HBox(4, key("Enter"), new Label("envia"), key("Shift+Enter"), new Label("nova linha"));
-        hints.getStyleClass().add("compose-shortcuts");
-        hints.setAlignment(Pos.CENTER_LEFT);
-        var details = new HBox(6, hints, spacer, counter);
-        details.setAlignment(Pos.CENTER_LEFT);
+        var details = new HBox(counter);
+        details.setAlignment(Pos.CENTER_RIGHT);
+        details.managedProperty().bind(counter.visibleProperty());
         details.getStyleClass().add("compose-details");
         counter.getStyleClass().add("compose-count");
         counter.setMinWidth(Region.USE_PREF_SIZE);
@@ -95,12 +91,6 @@ final class MessageComposer extends VBox {
         counter.pseudoClassStateChanged(OVER_LIMIT, used > limit);
         counter.setAccessibleText(used > limit ? "Limite excedido em " + (used - limit) + " caracteres"
                 : used + " de " + limit + " caracteres");
-    }
-
-    private static Label key(String text) {
-        var key = new Label(text);
-        key.getStyleClass().add("compose-key");
-        return key;
     }
 
     private static StackPane icon(PathElement... strokes) {

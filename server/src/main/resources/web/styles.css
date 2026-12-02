@@ -122,14 +122,24 @@ ul, ol { padding: 0; list-style: none; }
 }
 .wave-avatar::before { content: attr(data-initials); }
 .wave-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #223b3b; }
-.group-create, #group-photo-editor { margin: 8px 0; }
-.group-create summary, #group-photo-editor summary { color: #bed3df; font-size: .85rem; cursor: pointer; }
+.group-create, .settings { margin: 8px 0; }
+.group-create summary, .settings summary { color: #bed3df; font-size: .85rem; cursor: pointer; }
+.settings form { display: grid; gap: 6px; margin: 10px 0; }
+.settings form input { width: 100%; padding: 6px 8px; background: #101e28; color: inherit; border: 1px solid #425d68; border-radius: 5px; }
+.settings form button { justify-self: start; }
+#group-photo-editor h3 { font-size: .82rem; margin: 8px 0 0; }
+#group-tooltip { position: fixed; z-index: 2; pointer-events: none; max-width: min(320px,calc(100vw - 16px)); overflow-wrap: anywhere;
+  padding: 5px 9px; border: 1px solid #7bada2; border-radius: 4px; background: #112a28; color: #f1fcf6; font-size: .84rem; }
 #group-photo-editor button { margin: 7px 2px 3px 0; }
 #group-form, #member-form { display: grid; gap: 6px; margin: 10px 0; }
 #group-form button, #member-form button { justify-self: start; }
 .group-members { margin: 10px 6px; color: var(--text); font-size: .87rem; overflow-wrap: anywhere; }
 .group-members li { margin: 6px 0; display: flex; align-items: center; gap: 8px; }
 .group-members .wave-avatar { --size: 27px; border-radius: 50%; }
+.member-portrait { position: relative; flex: none; display: flex; }
+.member-presence { position: absolute; bottom: -1px; right: -1px; width: 10px; height: 10px; border: 2px solid var(--panel); border-radius: 50%; background: #73848b; }
+.member-presence[data-online=true] { background: #76de9a; }
+.member-presence[data-online=false] { background: #58656d; box-shadow: inset 0 0 0 1px #a3acb2; }
 #group-members-heading { color: var(--muted); font-size: .83rem; }
 #channel-type { margin-bottom: 5px; }
 #channel-form label { margin-top: 7px; }
@@ -216,7 +226,6 @@ ul, ol { padding: 0; list-style: none; }
 #send-button:hover:enabled { background: #b2eee3; }
 #send-button span { font-size: 1.05rem; padding-left: 2px; }
 .composer-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; color: #adbfca; font-size: .73rem; }
-.composer-meta kbd { color: #d2e1e8; font-family: inherit; }
 #message-count { margin-left: auto; white-space: nowrap; }
 
 @media (max-width: 960px) {
@@ -262,5 +271,4 @@ ul, ol { padding: 0; list-style: none; }
   .chat-header { gap: 5px; }
   .chat-header .brand { font-size: 21px; }
   .chat-header .brand-mark { width: 23px; height: 23px; }
-  #compose-hint { font-size: .64rem; }
 }

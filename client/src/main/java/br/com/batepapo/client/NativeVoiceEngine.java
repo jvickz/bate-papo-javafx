@@ -142,6 +142,10 @@ public final class NativeVoiceEngine implements VoiceEngine {
         return session != null && session == active && session.screenCapable && session.connected;
     }
 
+    @Override public ScreenPreview createScreenPreview() {
+        return new LocalScreenPreview(() -> openRuntime.apply(error -> {}), capture);
+    }
+
     @Override public boolean supportsScreenAudio() { return captureAudio != null; }
 
     @Override public void startScreen(Screen selected) { startScreen(selected, false); }

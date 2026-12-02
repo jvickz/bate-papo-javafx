@@ -51,6 +51,16 @@ public interface VoiceEngine extends AutoCloseable {
 
     default CompletableFuture<List<Screen>> screens() { return CompletableFuture.completedFuture(List.of()); }
 
+    interface ScreenPreview extends AutoCloseable {
+        CompletableFuture<List<Screen>> screens();
+        CompletableFuture<Void> start(Screen screen, Consumer<Frame> frames, Runnable ended);
+        @Override void close();
+    }
+
+    default ScreenPreview createScreenPreview() {
+        throw new UnsupportedOperationException("Prévia do monitor indisponível.");
+    }
+
     default boolean supportsScreenAudio() { return false; }
     default void startScreen(Screen selected) { }
     default void startScreen(Screen selected, boolean includeAudio) { startScreen(selected); }
