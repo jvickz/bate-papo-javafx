@@ -4,7 +4,7 @@
   const namePattern = /^[A-Za-z0-9_]{3,24}$/;
   const timeFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const pageSize = 50;
-  let dispose = null;
+  let dispose = null, notify = null;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -90,7 +90,8 @@
     let found = null, searchVersion = 0;
     let peer = "", generation = 0, page = [], browsing = false, pageBusy = false;
     let ready = false, readThrough = 0, readInFlight = false;
-    let catalog = [], catalogBusy = false;
+    let catalog = [], catalogBusy = false, catalogPending = false;
+    let pendingId = 0, refreshAfterSend = false;
     let etag = "";
     find(".dm-account-id").textContent = "Seu ID: @" + username;
 
@@ -244,8 +245,16 @@
       if (focusPeer) [...list.querySelectorAll("button")].find(b => b.dataset.peer === focusPeer)?.focus();
     }
 
+    function refreshIfBehind(id) {
+      if (!peer || !Number.isSafeInteger(id) || id <= (page.at(-1)?.id || 0)) return;
+      if (pageBusy) pendingId = Math.max(pendingId, id);
+      else if (!browsing && atBottom()) void loadPage(false);
+      else latest.hidden = false;
+    }
+
     async function refreshCatalog() {
-      if (catalogBusy || lifetime.signal.aborted || document.hidden) return;
+      if (lifetime.signal.aborted || document.hidden) return;
+      if (catalogBusy) { catalogPending = true; return; }
       catalogBusy = true;
       try {
         const response = await request("/direct/threads", null, etag ? { "If-None-Match": etag } : {});
@@ -258,12 +267,15 @@
         }
         listNotice.textContent = catalog.length ? "" : "Nenhuma conversa ainda.";
         const row = catalog.find(t => t.peer.toLowerCase() === peer.toLowerCase());
-        if (ready && row && row.latestId > (page.at(-1)?.id || 0)) {
-          if (!browsing && atBottom()) await loadPage(false);
-          else latest.hidden = false;
-        }
+        if (row) refreshIfBehind(row.latestId);
       } catch (error) { report(error, listNotice); }
-      finally { catalogBusy = false; }
+      finally {
+        catalogBusy = false;
+        if (catalogPending) {
+          catalogPending = false;
+          void refreshCatalog();
+        }
+      }
     }
 
     function path(kind, name = peer) {
@@ -397,6 +409,12 @@
         if (active(version)) {
           pageBusy = false;
           older.disabled = latest.disabled = false;
+          const next = pendingId;
+          pendingId = 0;
+          if (refreshAfterSend) {
+            refreshAfterSend = false;
+            void loadPage(false);
+          } else refreshIfBehind(next);
         }
       }
     }
@@ -411,7 +429,8 @@
       ++generation;
       peer = name;
       page = [];
-      pageBusy = ready = browsing = readInFlight = false;
+      pageBusy = ready = browsing = readInFlight = refreshAfterSend = false;
+      pendingId = 0;
       readThrough = 0;
       recipient.value = "";
       ++searchVersion;
@@ -492,7 +511,8 @@
         }
         if (key === peer.toLowerCase()) {
           editor.value = draft.text;
-          await loadPage(false);
+          if (pageBusy) refreshAfterSend = true;
+          else await loadPage(false);
           if (key === peer.toLowerCase()) editor.focus();
         }
         void refreshCatalog();
@@ -540,10 +560,15 @@
       dialog.remove();
       document.getElementById("channel-workspace").hidden = false;
       document.getElementById("open-dms").hidden = document.getElementById("add-friend").hidden = false;
-      dispose = null;
+      dispose = notify = null;
       onBack?.();
     }
     dispose = close;
+    notify = (sender, id) => {
+      if (document.hidden) return; // visibilitychange catches up when the tab returns.
+      if (typeof sender === "string" && sender.toLowerCase() === peer.toLowerCase()) refreshIfBehind(id);
+      void refreshCatalog();
+    };
     find(".dm-close").addEventListener("click", close);
     document.getElementById("channel-workspace").hidden = true;
     document.getElementById("open-dms").hidden = document.getElementById("add-friend").hidden = true;
@@ -554,5 +579,5 @@
     void loadFriends();
   }
 
-  window.WavecoveDirect = Object.freeze({ open, close: () => dispose?.() });
+  window.WavecoveDirect = Object.freeze({ open, close: () => dispose?.(), changed: (sender, id) => notify?.(sender, id) });
 })();

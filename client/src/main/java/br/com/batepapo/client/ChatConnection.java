@@ -201,7 +201,7 @@ public final class ChatConnection implements AutoCloseable {
                 channel = Protocol.validateChannel(event.channel()); clearChange();
                 events.accept(event); states.accept("connected");
             }
-            case "channels", "groupschanged" -> { if (connected) events.accept(event); }
+            case "channels", "groupschanged", "directchanged" -> { if (connected) events.accept(event); }
             case "confpeer", "confready", "confsignal", "confleft", "confended", "conferror", "confroster" -> {
                 if (connected && channel.equals(event.channel())) events.accept(event);
             }

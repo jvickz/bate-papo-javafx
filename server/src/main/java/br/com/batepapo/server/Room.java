@@ -253,6 +253,15 @@ final class Room {
         }
     }
 
+    synchronized void directChanged(DirectChat.Message saved) {
+        // Never broadcast private activity to a channel. The recipient fetches content over authenticated HTTP.
+        members.values().stream()
+                .filter(m -> saved.recipient().equals(m.name) && m.name.equals(accountSessions.owner(m.accountToken)))
+                .findFirst()
+                .ifPresent(m -> send(m, new Event("directchanged", Long.toString(saved.id()), saved.sender(),
+                        null, null, null, null, null)));
+    }
+
     synchronized void groupsChanged(GroupStore.Group group) {
         for (var member : List.copyOf(members.values())) {
             if (member.name == null || !group.members().contains(member.name) || !member.supportsChannels) continue;

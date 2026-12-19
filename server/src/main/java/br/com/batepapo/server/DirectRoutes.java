@@ -28,11 +28,13 @@ final class DirectRoutes {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private final AccountSessions sessions;
     private final DirectStore store;
+    private final Room room;
     private final Semaphore workers = new Semaphore(8);
 
-    DirectRoutes(AccountSessions sessions, DirectStore store) {
+    DirectRoutes(AccountSessions sessions, DirectStore store, Room room) {
         this.sessions = sessions;
         this.store = store;
+        this.room = room;
     }
 
     void threads(Context ctx) throws IOException {
@@ -89,8 +91,14 @@ final class DirectRoutes {
             var data = body(ctx);
             String id = clientId(data.path("clientId").textValue());
             String text = Protocol.validateText(data.path("text").textValue());
-            respond(ctx, store.send(owner, peer(ctx), new DirectChat.Send(id, text)));
+            sent(ctx, store.send(owner, peer(ctx), new DirectChat.Send(id, text)));
         });
+    }
+
+    private void sent(Context ctx, DirectChat.Message saved) throws IOException {
+        // Both store operations commit before returning. History remains authoritative on retries.
+        room.directChanged(saved);
+        respond(ctx, saved);
     }
 
     void findPerson(Context ctx) throws IOException {
@@ -123,7 +131,7 @@ final class DirectRoutes {
             if (bytes.length > type.limit()) throw new RequestError(413, "A imagem pode ter até 5 MB.");
             if (!AttachmentRoutes.validContent(type, bytes))
                 throw new RequestError(415, "Use uma imagem JPG ou PNG válida, de até 8 megapixels.");
-            respond(ctx, store.sendImage(owner, destination, id, type.mime(), "true".equals(once), bytes));
+            sent(ctx, store.sendImage(owner, destination, id, type.mime(), "true".equals(once), bytes));
         });
     }
 

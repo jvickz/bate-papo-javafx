@@ -65,7 +65,7 @@ public final class ChatServer implements AutoCloseable {
                 config.routes.patch("/groups/{id}/channels/{channelId}", groupRoutes::renameChannel);
                 config.routes.post("/groups/{id}/channels", groupRoutes::channel);
                 config.routes.post("/groups/{id}/members", groupRoutes::member);
-                var direct = new DirectRoutes(sessions, new DirectStore(store));
+                var direct = new DirectRoutes(sessions, new DirectStore(store), room);
                 config.routes.get("/direct/threads", direct::threads);
                 config.routes.get("/direct/messages/{peer}", direct::messages);
                 config.routes.post("/direct/messages/{peer}", direct::send);

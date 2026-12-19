@@ -82,7 +82,7 @@ final class DirectInbox implements AutoCloseable {
     private int searchGeneration;
     private String peer;
     private int generation, ticks;
-    private boolean closed, threadsBusy, changingThreads, pageBusy, peerReady, hasOlder, readBusy, refreshAfterSend;
+    private boolean closed, threadsBusy, threadsPending, changingThreads, pageBusy, peerReady, hasOlder, readBusy, refreshAfterSend;
     private boolean atEnd = true;
     private long readThrough, latestKnown;
     private boolean hasNewerPage;
@@ -265,6 +265,7 @@ final class DirectInbox implements AutoCloseable {
 
     void refreshVisibility() {
         backdrop.setActive(!closed && displayed());
+        refreshIfBehind();
         markRead();
     }
 
@@ -391,12 +392,36 @@ final class DirectInbox implements AutoCloseable {
         else fetchThreads();
     }
 
-    private void fetchThreads() {
-        if (threadsBusy || closed) return;
+    void messageAvailable(String sender, String id) {
+        if (closed) return;
+        if (peer != null && peer.equalsIgnoreCase(sender)) {
+            try { latestKnown = Math.max(latestKnown, Long.parseLong(id)); }
+            catch (NumberFormatException ignored) { /* Use the catalog below. */ }
+            refreshIfBehind();
+        }
+        fetchThreads();
+    }
+
+    private void refreshIfBehind() {
+        var items = messages.getItems();
+        long loaded = items.isEmpty() ? 0 : items.getLast().id();
+        if (displayed() && !hasNewerPage && latestKnown > loaded) loadPage(Page.REFRESH);
+    }
+
+    void fetchThreads() {
+        if (closed) return;
+        if (threadsBusy) {
+            threadsPending = true;
+            return;
+        }
         threadsBusy = true;
         access.threads().whenComplete((rows, failure) -> Platform.runLater(() -> {
             if (closed) return;
             threadsBusy = false;
+            if (threadsPending) {
+                threadsPending = false;
+                fetchThreads();
+            }
             if (failure != null) {
                 var cause = cause(failure);
                 if (cause instanceof DirectAccess.RequestFailure error
@@ -418,11 +443,11 @@ final class DirectInbox implements AutoCloseable {
                 try { threads.getItems().setAll(rows); selectCurrentThread(); }
                 finally { changingThreads = false; }
             }
-            if (peer != null && displayed()) {
-                long loaded = messages.getItems().isEmpty() ? 0 : messages.getItems().getLast().id();
+            if (peer != null) {
                 var current = rows.stream().filter(row -> row.peer().equalsIgnoreCase(peer)).findFirst();
                 if (current.isPresent()) latestKnown = Math.max(latestKnown, current.get().latestId());
-                if (!hasNewerPage && (firstCatalog || latestKnown > loaded)) loadPage(Page.REFRESH);
+                if (firstCatalog && displayed()) loadPage(Page.REFRESH);
+                else refreshIfBehind();
             }
         }));
     }
@@ -446,6 +471,7 @@ final class DirectInbox implements AutoCloseable {
         boolean incremental = direction == Page.REFRESH && !items.isEmpty();
         var request = incremental ? access.messagesAfter(peer, items.getLast().id()) : access.messages(peer, before);
         int requestGeneration = generation;
+        long knownAtStart = latestKnown;
         pageBusy = true;
         updateControls();
         request.whenComplete((page, failure) -> Platform.runLater(() -> {
@@ -487,6 +513,9 @@ final class DirectInbox implements AutoCloseable {
             if (refreshAfterSend) {
                 refreshAfterSend = false;
                 loadPage(hasNewerPage ? Page.LATEST : Page.REFRESH);
+            } else if (latestKnown > knownAtStart) {
+                // Coalesce notifications that raced this request, without retrying indefinitely.
+                refreshIfBehind();
             }
         }));
     }

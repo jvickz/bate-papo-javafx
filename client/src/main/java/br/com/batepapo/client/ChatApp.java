@@ -849,7 +849,13 @@ public final class ChatApp extends Application {
         switch (e.type()) {
             case "welcome" -> {
                 confirmChannel(e.channel());
-                if (inRoom) groupNav.refresh(); else showChat();
+                if (inRoom) {
+                    groupNav.refresh();
+                    if (directInbox != null) directInbox.fetchThreads();
+                } else showChat();
+            }
+            case "directchanged" -> {
+                if (directInbox != null) directInbox.messageAvailable(e.name(), e.id());
             }
             case "joined" -> { confirmChannel(e.channel()); channelName.clear(); }
             case "attachments" -> { attachmentsReady = true; refreshAttachmentButton(); }

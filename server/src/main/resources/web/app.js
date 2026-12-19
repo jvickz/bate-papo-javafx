@@ -422,9 +422,14 @@
       renderChannel();
       setState("online");
       openConversation();
+      window.WavecoveDirect?.changed?.();
       return;
     }
     if (state !== "online") return;
+    if (event.type === "directchanged") {
+      window.WavecoveDirect?.changed?.(event.name, Number(event.id));
+      return;
+    }
     if (event.type.startsWith("conf")) {
       if (channelById(channel)?.type === "voice") window.WavecoveVoice?.receive(event);
       return;

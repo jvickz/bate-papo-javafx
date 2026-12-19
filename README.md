@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.17.0.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.17.2.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -52,7 +52,9 @@ O link carrega a chave no trecho após `#`. O navegador retira esse trecho da ba
 2. Seu nome de login também é o ID da conta, no formato `@usuario`. Na tela de conversa, abra **Adicionar amigo**, digite o ID da outra pessoa e clique em **Buscar**. Use **Adicionar** para salvar a conta em **Amigos**, ou **Conversar** para abrir o privado. No Windows, você também pode abrir o privado por **Membros do grupo**.
 3. Escreva a mensagem e clique em **Enviar** ou pressione **Enter**. Use **Shift+Enter** para mudar de linha. Quando aparecer **✓ Salva**, a mensagem estará no histórico da outra conta, inclusive se a pessoa estiver desconectada. No próximo acesso, **Conversas privadas** mostra quantas conversas têm novidades.
 4. Use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. Se marcar **Visualização única**, apenas o destinatário pode abrir a imagem e o servidor remove os dados da imagem ao autorizar a primeira abertura.
-4. Abra a conversa para ler e responder. **Carregar anteriores** recupera as mensagens mais antigas. O histórico continua disponível ao fechar o aplicativo, trocar de computador ou reiniciar o servidor.
+5. Abra a conversa para ler e responder. **Carregar anteriores** recupera as mensagens mais antigas. O histórico continua disponível ao fechar o aplicativo, trocar de computador ou reiniciar o servidor.
+
+A partir da versão 1.17.2, o servidor avisa apenas o destinatário conectado assim que salva o texto ou a imagem. O aplicativo busca as mensagens novas pelo histórico autenticado e atualiza a conversa sem esperar pela consulta periódica. A sincronização também ocorre ao reconectar. Atualize o aplicativo Windows ou recarregue o site para receber os avisos.
 
 O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servidor recebe o texto via HTTPS e só fornece o histórico às duas contas envolvidas. Quem envia precisa de conexão com o servidor. Fotos, vídeos e chamadas seguem disponíveis nos canais.
 

@@ -52,6 +52,31 @@ class DirectIntegrationTest {
 
     private DirectChat.Send send(String text) { return new DirectChat.Send(UUID.randomUUID().toString(), text); }
 
+    @Test void onlyRecipientGetsPrivateChangeAfterCommitEvenOutsideSendersChannel() throws Exception {
+        String marina = account("register", "Marina"), nico = account("register", "Nico");
+        String luna = account("register", "Luna");
+        try (var recipient = new ChatServerTest.Peer(server.port());
+             var other = new ChatServerTest.Peer(server.port())) {
+            recipient.login("Nico", nico, null);
+            other.login("Luna", luna, null);
+            recipient.next("welcome");
+            other.next("welcome");
+
+            var sent = run(200, "/direct/messages/nico", marina, send("Só para o Nico"));
+            var event = recipient.next("directchanged");
+            assertEquals(sent.get("id").asText(), event.id());
+            assertEquals("Marina", event.name());
+            assertNull(event.text());
+            assertNull(event.token());
+            assertNull(event.channel());
+            assertEquals(sent, run(200, "/direct/messages/Marina", nico, null).get(0));
+
+            // A subsequent unicast serves as a barrier on the bystander's socket.
+            var own = run(200, "/direct/messages/Luna", nico, send("Outra conversa"));
+            assertEquals(own.get("id").asText(), other.next("directchanged").id());
+        }
+    }
+
     @Test void friendsAreFoundByAccountIdAndSavedOnlyForTheirOwner() throws Exception {
         String marina = account("register", "Marina"), nico = account("register", "Nico");
         run(401, "/direct/people/nico", null, null);
@@ -80,7 +105,15 @@ class DirectIntegrationTest {
         var normal = imageUpload(marina, png, false);
         var once = imageUpload(marina, png, true);
         var normalResponse = http.send(normal, HttpResponse.BodyHandlers.ofByteArray());
-        var onceResponse = http.send(once, HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> onceResponse;
+        try (var recipient = new ChatServerTest.Peer(server.port())) {
+            recipient.login("Nico", nico, null);
+            recipient.next("welcome");
+            onceResponse = http.send(once, HttpResponse.BodyHandlers.ofByteArray());
+            var event = recipient.next("directchanged");
+            assertEquals(JSON.readTree(onceResponse.body()).path("id").asText(), event.id());
+            assertNull(event.text());
+        }
         assertEquals(200, normalResponse.statusCode());
         assertEquals(200, onceResponse.statusCode());
         long normalId = JSON.readTree(normalResponse.body()).path("id").longValue();
