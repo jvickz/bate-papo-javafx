@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.17.2.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.17.3.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.

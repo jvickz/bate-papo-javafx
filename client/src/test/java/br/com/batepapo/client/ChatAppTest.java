@@ -588,6 +588,48 @@ class ChatAppTest {
         return background;
     }
 
+    @Test void onlinePrivateMessagesFollowTheLastBubbleUnlessReadingHistory() throws Exception {
+        try (var host = ChatServer.localAccounts(temporary.resolve("direct-live"), 0).start();
+             var accounts = new AccountAccess()) {
+            String address = "http://localhost:" + host.port();
+            var sender = accounts.authenticate(address, "Marina", PASSWORD, true).get(10, TimeUnit.SECONDS);
+            var app = new ChatApp(address);
+            Stage owner = loginForVoice(app, "Pedro");
+            try (var direct = new DirectAccess(address, "Marina", sender.token())) {
+                for (int i = 1; i <= 16; i++) {
+                    direct.send("Pedro", java.util.UUID.randomUUID(), "Histórico " + i).get(5, TimeUnit.SECONDS);
+                    // Stay within the server's five private messages per second.
+                    if (i % 4 == 0) Thread.sleep(1050);
+                }
+                fx(() -> {
+                    ((Button) owner.getScene().lookup("#openDirectInbox")).fire();
+                    ((TextField) owner.getScene().lookup("#directRecipient")).setText("@Marina");
+                    ((Button) owner.getScene().lookup("#directSearch")).fire();
+                    return null;
+                });
+                awaitFx(() -> owner.getScene().lookup("#directChatWithPerson") != null);
+                fx(() -> { ((Button) owner.getScene().lookup("#directChatWithPerson")).fire(); return null; });
+                awaitFx(() -> !owner.getScene().lookup("#directComposer").isDisabled());
+                var messages = fx(() -> (ListView<?>) owner.getScene().lookup("#directMessages"));
+                var flow = fx(() -> (javafx.scene.control.skin.VirtualFlow<?>) messages.lookup(".virtual-flow"));
+                awaitFx(() -> messages.getItems().size() == 16 && flow.getPosition() == 1);
+                // Several updates must arrive within a single eight-second fallback interval.
+                assertTimeout(java.time.Duration.ofSeconds(6), () -> {
+                    for (int i = 17; i <= 20; i++) {
+                        var sent = direct.send("Pedro", java.util.UUID.randomUUID(), "Nova " + i).get(5, TimeUnit.SECONDS);
+                        awaitFx(() -> flow.getLastVisibleCell() != null && sent.equals(flow.getLastVisibleCell().getItem())
+                                && flow.getLastVisibleCell().getBoundsInParent().getMaxY() <= flow.getHeight() + 1);
+                    }
+                });
+                fx(() -> { flow.setPosition(0); return null; });
+                awaitFx(() -> flow.getFirstVisibleCell().getIndex() == 0);
+                direct.send("Pedro", java.util.UUID.randomUUID(), "Lendo o início").get(5, TimeUnit.SECONDS);
+                awaitFx(() -> messages.getItems().size() == 21);
+                assertEquals(0, fx(() -> flow.getFirstVisibleCell().getIndex()).intValue());
+            } finally { fx(() -> { app.stop(); owner.close(); return null; }); }
+        }
+    }
+
     @Test void recipientReadsTheirOfflinePrivateMessageAfterRestartThroughTheApp() throws Exception {
         var database = temporary.resolve("private-accounts");
         String text = "Oi, Marina!\nTe encontro no cais às oito.";

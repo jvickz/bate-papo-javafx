@@ -9,6 +9,7 @@ import javafx.application.Platform;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.*;
@@ -495,13 +496,13 @@ final class DirectInbox implements AutoCloseable {
                     hasOlder = page.size() == DirectChat.PAGE_SIZE;
                     hasNewerPage = false;
                     atEnd = true;
-                    if (!items.isEmpty()) messages.scrollTo(items.size() - 1);
+                    if (!items.isEmpty()) scrollToLatest();
                 } else if (!page.isEmpty()) {
                     boolean follow = atEnd;
                     items.addAll(page);
                     // Leave a long backlog available on demand instead of downloading an entire absence.
                     hasNewerPage = page.size() == DirectChat.PAGE_SIZE && latestKnown > page.getLast().id();
-                    if (follow) messages.scrollTo(items.size() - 1);
+                    if (follow) scrollToLatest();
                 }
                 markRead();
             } else {
@@ -607,6 +608,14 @@ final class DirectInbox implements AutoCloseable {
         older.setDisable(pageBusy);
         newer.setVisible(hasNewerPage);
         newer.setDisable(pageBusy);
+    }
+
+    private void scrollToLatest() {
+        // scrollTo alone can leave the last variable-height bubble partly clipped.
+        // Measure the new cells before pinning the viewport, only if we were following the tail.
+        messages.scrollTo(messages.getItems().size() - 1);
+        messages.layout();
+        if (messages.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) flow.setPosition(1);
     }
 
     private void watchScroll() {
