@@ -18,7 +18,25 @@ capture_peers = """
 window.testVoicePeers = [];
 const NativePeer = window.RTCPeerConnection;
 window.RTCPeerConnection = class extends NativePeer {
-    constructor(...args) { super(...args); window.testVoicePeers.push(this); }
+    constructor(...args) {
+        super(...args);
+        window.testVoicePeers.push(this);
+        this.restarts = 0;
+        this.dropCandidates = !!window.dropFirstIce;
+        this.addEventListener("icecandidate", event => {
+            if (this.dropCandidates && event.candidate) event.stopImmediatePropagation();
+        });
+    }
+    restartIce() {
+        this.restarts++;
+        this.dropCandidates = false;
+        super.restartIce();
+    }
+    async setRemoteDescription(description) {
+        if (this.remoteDescription) this.dropCandidates = false;
+        else this.dropCandidates = !!window.dropFirstIce;
+        await super.setRemoteDescription(description);
+    }
 };
 // Only the test page's generated canvas is shared. Never capture the real desktop.
 navigator.mediaDevices.getDisplayMedia = async () => {
@@ -211,8 +229,17 @@ def main():
             web["group_button"](page, "Equipe de voz").click()
             page.locator("#channels button", has_text="Reunião").click()
             expect(page.locator("#group-members")).to_contain_text(names[0])
+        # Lose the first exchange of ICE candidates for one pair only.
+        # Real WebRTC must establish audio on the same peers after a restart.
+        for page in pages[:2]:
+            page.evaluate("window.dropFirstIce = true")
         for i, page in enumerate(pages):
             join_call(page)
+            if i == 1:
+                for participant in pages[:2]:
+                    check_audio(participant, 1)
+                    participant.evaluate("window.dropFirstIce = false")
+                assert page.evaluate("testVoicePeers[0].restarts === 1")
             expect(page.locator("#channel-voice")).to_contain_text(names[i])
         for page in pages:
             check_audio(page, 2)

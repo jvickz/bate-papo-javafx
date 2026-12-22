@@ -149,6 +149,7 @@
     const link = links.get(id);
     if (!link) return;
     links.delete(id);
+    clearTimeout(link.recovery);
     link.pc.close();
     link.audio.pause();
     link.audio.srcObject = null;
@@ -225,10 +226,11 @@
     }, 3000);
   }
 
-  async function prioritizeMotion(sender) {
+  async function preserveResolution(sender) {
     try {
       const parameters = sender.getParameters();
-      parameters.degradationPreference = "maintain-framerate";
+      // Keep small text readable. Let the encoder reduce frame rate under pressure.
+      parameters.degradationPreference = "maintain-resolution";
       await sender.setParameters(parameters);
     } catch {
       // Optional tuning must never drop the peer or its audio.
@@ -243,7 +245,7 @@
     else if (track) link.videoSender = link.pc.addTrack(track, stream);
     if (track && call && !link.announced) {
       refreshOnStart(call, track);
-      await prioritizeMotion(link.videoSender);
+      await preserveResolution(link.videoSender);
     }
     if (link.announced !== !!track) {
       link.announced = !!track;
@@ -307,6 +309,7 @@
         stream.getTracks().forEach(item => item.stop());
         return;
       }
+      if ("contentHint" in track) track.contentHint = "detail";
       current.screen = stream;
       notice = "";
       track.addEventListener("ended", () => { if (call === current && current.screen === stream) stopScreen(current); }, {once: true});
@@ -331,6 +334,36 @@
     });
   }
 
+  function checkConnection(link) {
+    if (links.get(link.id) !== link) return;
+    const pc = link.pc;
+    if (pc.connectionState === "connected") {
+      clearTimeout(link.recovery);
+      link.recovery = null;
+      link.restarts = 0;
+      return;
+    }
+    if (link.recovery || !link.started || !pc.remoteDescription || pc.connectionState === "closed") return;
+
+    // Let the offerer retry first. The answerer also recovers with older clients.
+    const grace = pc.connectionState === "disconnected" ? 1500 : 4000;
+    const delay = link.restarts ? 5000 : grace + (link.polite ? 2500 : 0);
+    link.recovery = setTimeout(() => {
+      link.recovery = null;
+      if (links.get(link.id) !== link || pc.connectionState === "connected") return;
+      if (link.restarts >= 2) {
+        notice = "Falha na conexão com " + link.name + ". Saia e entre novamente para reconectar.";
+        closeLink(link.id);
+        draw();
+        return;
+      }
+      link.restarts++;
+      // Restart only the transport. Preserve the microphone and any active share.
+      pc.restartIce();
+      checkConnection(link);
+    }, delay);
+  }
+
   function addPeer(event) {
     if (!call?.ice || links.has(event.id)) return;
     const pc = new RTCPeerConnection({iceServers: call.ice});
@@ -339,10 +372,11 @@
     if (!["offer", "answer", "offer-screen", "answer-screen"].includes(event.text)) { pc.close(); return; }
     const link = {pc, audio, id: event.id, name: event.name, polite: event.text.startsWith("answer"),
       screen: event.text.endsWith("-screen"), started: event.text.startsWith("offer"), announced: false,
-      media: new MediaStream(), pending: [], operations: Promise.resolve()};
+      media: new MediaStream(), pending: [], operations: Promise.resolve(), recovery: null, restarts: 0};
     links.set(event.id, link);
     pc.onicecandidate = ({candidate}) => {
-      if (candidate) signal(link, candidate.toJSON());
+      // A compressed description must reach the remote peer before its ICE candidates.
+      if (candidate) enqueue(link, () => signal(link, candidate.toJSON()));
     };
     pc.ontrack = ({track, streams, receiver}) => {
       if (link.screen && (track.kind === "video" || streams.some(stream => stream.id === "wavecove-screen"))) {
@@ -359,13 +393,7 @@
       audio.srcObject = new MediaStream([track]);
       audio.play().catch(() => { if (links.has(link.id)) { link.blocked = true; draw(); } });
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed" && links.get(link.id) === link) {
-        notice = "Falha na conexão com " + link.name + ".";
-        closeLink(link.id);
-        draw();
-      }
-    };
+    pc.onconnectionstatechange = () => checkConnection(link);
     pc.onnegotiationneeded = () => enqueue(link, async () => {
       if (!link.started || pc.signalingState !== "stable") return;
       await pc.setLocalDescription(await pc.createOffer());
@@ -402,6 +430,7 @@
         await updateScreen(link);
       }
     }
+    checkConnection(link);
   }
 
   window.WavecoveVoice = {

@@ -321,6 +321,11 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             # A deterministic display source replaces only the OS picker. The normal
             # WebRTC stack still negotiates, encrypts, transports and decodes the frames.
             page.evaluate("""() => {
+              const setParameters = RTCRtpSender.prototype.setParameters;
+              RTCRtpSender.prototype.setParameters = function (params) {
+                if (this.track?.kind === 'video') window.displayPreference = params.degradationPreference;
+                return setParameters.call(this, params);
+              };
               Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {value: async options => {
                 window.displayOptions = options;
                 window.refreshRates = [];
@@ -356,6 +361,7 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
         share_screen(a)
         video_received(a, "Marina")
         assert a.evaluate("displayOptions.audio === false && displayOptions.video.frameRate.ideal === 30")
+        assert a.evaluate("testDisplayTrack.contentHint === 'detail'")
         assert a.evaluate("refreshRates.length === 0")
         expect(a.locator(".conference-people li")).to_have_count(1)
         for page in (b, c):
@@ -367,6 +373,7 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             expect(page.locator(".conference-audience")).to_have_count(0)
         # A new viewer starts a short refresh burst, even when the presenter joined alone.
         a.wait_for_function("() => refreshRates.some(rate => rate.min === 24)")
+        assert a.evaluate("displayPreference === 'maintain-resolution'")
         a.wait_for_function("() => refreshRates.at(-1)?.ideal === 30 && !('min' in refreshRates.at(-1))", timeout=9000)
         # A browser that rejects the optional refresh must still send video and allow restarts.
         b.evaluate("window.rejectRefresh = true")

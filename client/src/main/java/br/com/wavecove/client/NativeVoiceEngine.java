@@ -103,6 +103,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
                 return;
             }
             session.peer.signal(message);
+            if (description != null && !session.connected) scheduleRecovery(session, false);
         });
     }
 
@@ -342,6 +343,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
         session.states.accept("connecting");
         if (active != session) return;
 
+        session.caller = config.caller();
         var options = PeerOptions.builder().polite(!config.caller())
                 .signaling(message -> submit(session, () -> {
                     String signal = message.toJson();
@@ -382,13 +384,38 @@ public final class NativeVoiceEngine implements VoiceEngine {
     private void onState(Session session, PeerState state) {
         switch (state) {
             case CONNECTED -> {
+                session.recovery = null;
+                session.restarts = 0;
+                if (session.connected) return;
                 session.connected = true;
                 session.states.accept("connected");
             }
-            case DISCONNECTED, CLOSED -> finish(session, "disconnected");
-            case FAILED -> finish(session, "failed");
-            case NEW, CONNECTING -> { } // Startup already delivered "connecting".
+            case CLOSED -> finish(session, "disconnected");
+            case DISCONNECTED, FAILED, CONNECTING -> scheduleRecovery(session, state == PeerState.DISCONNECTED);
+            case NEW -> { }
         }
+    }
+
+    // Keep the same tracks and peer during a short interruption. The offerer
+    // goes first so both clients do not renegotiate at the same time.
+    private void scheduleRecovery(Session session, boolean interrupted) {
+        if (session.recovery != null) return;
+        var ticket = new Object();
+        session.recovery = ticket;
+        int grace = interrupted ? 1500 : 4000;
+        int delay = session.restarts == 0 ? grace + (session.caller ? 0 : 2500) : 5000;
+        CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(() -> submit(session, () -> {
+            if (session.recovery != ticket) return;
+            session.recovery = null;
+            if (session.peer.state() == PeerState.CONNECTED) return;
+            if (session.restarts >= 2) {
+                finish(session, session.connected ? "disconnected" : "failed");
+                return;
+            }
+            session.restarts++;
+            session.peer.restartIce();
+            scheduleRecovery(session, false);
+        }));
     }
 
     private void submit(Session session, Runnable work) {
@@ -437,6 +464,9 @@ public final class NativeVoiceEngine implements VoiceEngine {
         private final boolean screenCapable;
         private final ScreenPixels pixels = new ScreenPixels();
         private boolean connected;
+        private boolean caller;
+        private Object recovery;
+        private int restarts;
         private LocalVideo localScreen;
         private Sender videoSender;
         private ScreenAudio screenAudio;

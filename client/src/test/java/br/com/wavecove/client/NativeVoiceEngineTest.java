@@ -91,6 +91,30 @@ class NativeVoiceEngineTest {
         }
     }
 
+    @Test @Timeout(22)
+    void retriesWithoutReopeningTheMicrophoneWhenFirstIceCandidatesAreLost() throws Exception {
+        var offers = new java.util.concurrent.atomic.AtomicInteger();
+        var captures = new java.util.concurrent.atomic.AtomicInteger();
+        var connected = new CompletableFuture<String>();
+        try (var remote = headless();
+             var engine = new NativeVoiceEngine(NativeVoiceEngineTest::headless, rtc -> {
+                 captures.incrementAndGet();
+                 return rtc.media().customAudio("retry-test");
+             })) {
+            var peer = remote.createPeer(PeerOptions.builder().polite(true).signaling(message -> {
+                if (message.description() != null || offers.get() > 1) engine.signal(message.toJson());
+            }).build());
+            engine.start(new VoiceConfig(List.of(), true), json -> {
+                var message = SignalMessage.fromJson(json);
+                if (message.description() != null) offers.incrementAndGet();
+                if (message.description() != null || offers.get() > 1) peer.signal(message);
+            }, state -> { if (!"connecting".equals(state)) connected.complete(state); });
+            assertEquals("connected", connected.get(16, TimeUnit.SECONDS));
+            assertEquals(2, offers.get());
+            assertEquals(1, captures.get());
+        }
+    }
+
     @Test
     @Timeout(8)
     void closeDuringStartupSkipsMediaAndAllowsAnotherSession() throws Exception {
