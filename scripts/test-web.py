@@ -321,7 +321,9 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             # A deterministic display source replaces only the OS picker. The normal
             # WebRTC stack still negotiates, encrypts, transports and decodes the frames.
             page.evaluate("""() => {
-              Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {value: async () => {
+              Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {value: async options => {
+                window.displayOptions = options;
+                window.refreshRates = [];
                 const canvas = document.createElement('canvas');
                 canvas.width = 240; canvas.height = 160;
                 const ctx = canvas.getContext('2d');
@@ -333,6 +335,12 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
                 paint();
                 const stream = canvas.captureStream(12);
                 const track = stream.getVideoTracks()[0];
+                const apply = track.applyConstraints.bind(track);
+                track.applyConstraints = async constraints => {
+                  window.refreshRates.push(constraints.frameRate);
+                  if (window.rejectRefresh) throw new DOMException('Unavailable', 'OverconstrainedError');
+                  await apply(constraints);
+                };
                 const timer = setInterval(() => {
                   if (track.readyState === 'ended') clearInterval(timer);
                   else paint();
@@ -347,6 +355,8 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
         assert a.evaluate("!window.testDisplayTrack")
         share_screen(a)
         video_received(a, "Marina")
+        assert a.evaluate("displayOptions.audio === false && displayOptions.video.frameRate.ideal === 30")
+        assert a.evaluate("refreshRates.length === 0")
         expect(a.locator(".conference-people li")).to_have_count(1)
         for page in (b, c):
             expect(page.locator(".conference-people li")).to_have_count(0)
@@ -355,6 +365,11 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             name = "Caio" if page == b else "Lara"
             expect(a.locator(".conference-audience")).to_contain_text(f"@{name} entrou na chamada")
             expect(page.locator(".conference-audience")).to_have_count(0)
+        # A new viewer starts a short refresh burst, even when the presenter joined alone.
+        a.wait_for_function("() => refreshRates.some(rate => rate.min === 24)")
+        a.wait_for_function("() => refreshRates.at(-1)?.ideal === 30 && !('min' in refreshRates.at(-1))", timeout=9000)
+        # A browser that rejects the optional refresh must still send video and allow restarts.
+        b.evaluate("window.rejectRefresh = true")
         share_screen(b)
         for page in (a, c):
             video_received(page, "Caio")
@@ -365,6 +380,7 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             expect(page.get_by_label("Tela de @Caio")).to_have_count(0)
         share_screen(b)
         video_received(c, "Caio")
+        assert b.evaluate("refreshRates.some(rate => rate.min === 24)")
         b.evaluate("() => { testDisplayTrack.stop(); testDisplayTrack.dispatchEvent(new Event('ended')); }")
         expect(c.get_by_label("Tela de @Caio")).to_have_count(0)
         a.get_by_role("button", name="Parar compartilhamento", exact=True).click()

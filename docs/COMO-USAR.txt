@@ -1,4 +1,4 @@
-WAVE COVE 1.17.7 — WINDOWS x64
+WAVE COVE 1.17.8 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wave Cove.cmd.

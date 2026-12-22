@@ -112,7 +112,26 @@ public final class NativeVoiceEngine implements VoiceEngine {
         submit(session, () -> session.track.setEnabled(!muted));
     }
 
-    @Override public void onScreenFrame(Consumer<Frame> viewer) { this.viewer = viewer; }
+    @Override public void onScreenFrame(Consumer<Frame> viewer) {
+        var session = active;
+        long opened = System.nanoTime();
+        this.viewer = viewer;
+        if (viewer == null || session == null) return;
+
+        // A static share may have sent its last frame before the viewer opened.
+        // Ask once for a fresh image, only if normal playback has not started.
+        CompletableFuture.delayedExecutor(120, TimeUnit.MILLISECONDS, worker).execute(() -> {
+            if (active != session || this.viewer != viewer || !session.remoteSharing
+                    || session.lastFrameNanos - opened >= 0) return;
+            var track = session.remoteScreen;
+            if (track == null) return;
+            try {
+                if (!track.isEnded()) track.requestKeyFrame();
+            } catch (RuntimeException | LinkageError ignored) {
+                // Refresh is optional. Keep receiving video and voice normally.
+            }
+        });
+    }
 
     @Override public void listenToScreenAudio(boolean listen) {
         var session = active;
@@ -298,6 +317,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
             if (frame == null) return;
             try {
                 if (active == session && session.remoteScreen == track && session.remoteSharing && viewer == recipient) {
+                    session.lastFrameNanos = System.nanoTime();
                     recipient.accept(frame);
                     return;
                 }
@@ -422,6 +442,7 @@ public final class NativeVoiceEngine implements VoiceEngine {
         private ScreenAudio screenAudio;
         private Sender audioSender;
         private volatile RemoteVideo remoteScreen;
+        private volatile long lastFrameNanos = System.nanoTime();
         private volatile boolean remoteSharing;
         private RemoteAudio remoteScreenAudio;
         private boolean listenToScreen;

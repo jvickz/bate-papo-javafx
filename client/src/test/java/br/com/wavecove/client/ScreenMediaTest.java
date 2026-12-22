@@ -101,6 +101,11 @@ class ScreenMediaTest {
                 assertEquals(round, source.opened.get());
                 assertReceivesRed(track, colors);
                 if (round == 1) {
+                    receiver.onScreenFrame(null);
+                    var reopened = new LinkedBlockingQueue<List<Integer>>();
+                    receiver.onScreenFrame(frame -> reopened.offer(readColor(frame)));
+                    assertReceivesRed(track, reopened);
+                    receiver.onScreenFrame(frame -> colors.offer(readColor(frame)));
                     receiver.startScreen(MONITOR);
                     awaitState(receiveStates, "screenstarted");
                     awaitState(sendStates, "remotescreenstarted");

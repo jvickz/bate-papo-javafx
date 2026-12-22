@@ -14,7 +14,7 @@ A identidade visual do Wave Cove é pixel art. Nos canais, o veleiro navega sob 
 
 Neste computador, clique duas vezes no atalho **Abrir Wave Cove** na pasta do projeto. Dentro da pasta **Wave Cove**, o arquivo **Abrir Wave Cove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wave Cove-1.17.7.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wave Cove-1.17.8.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wave Cove para Windows x64](https://github.com/jvickz/wave-cove/releases/latest/download/Wave-Cove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wave Cove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -91,6 +91,8 @@ O servidor deste projeto já está com TURN configurado. Em 17/11/2026, o diagn�
 O WebRTC nativo é fornecido por [webrtc-java 1.0.1](https://github.com/devopvoid/webrtc-java). Os JARs distribuídos mantêm `META-INF/LICENSE`, `META-INF/NOTICE` e as licenças dos componentes nativos em `META-INF/licenses/`.
 
 ## Compartilhar tela
+
+Quando alguém começa a assistir, o navegador pede atualizações mais frequentes durante três segundos para que até uma aba parada apareça logo. No Windows, se a primeira imagem demorar, o aplicativo pede um novo quadro ao transmissor. A fluidez ainda depende da conexão e do equipamento.
 
 Usem a versão 1.8 ou posterior nos dois computadores. Durante uma chamada conectada, escolha **Compartilhar tela**, selecione o monitor e confirme em **Compartilhar**. A outra pessoa pode abrir **Ver tela de…**, usar **Tamanho original** para ler texto pequeno ou pressionar **F11** para tela cheia.
 

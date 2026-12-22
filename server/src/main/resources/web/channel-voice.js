@@ -161,6 +161,7 @@
     roster = [];
     if (old) {
       clearTimeout(old.timer);
+      clearTimeout(old.refreshTimer);
       old.confirmation?.close();
       old.stream?.getTracks().forEach(track => track.stop());
       old.screen?.getTracks().forEach(track => track.stop());
@@ -210,12 +211,40 @@
     signal(link, packed);
   }
 
+  // A stationary tab can otherwise leave the receiver waiting for a dropped
+  // first update. Request regular refreshes only while a new sender warms up.
+  const displayRate = {ideal: 30};
+
+  function refreshOnStart(current, track) {
+    if (!track.applyConstraints || current.screen?.getVideoTracks()[0] !== track) return;
+    clearTimeout(current.refreshTimer);
+    track.applyConstraints({frameRate: {...displayRate, min: 24}}).catch(() => {});
+    current.refreshTimer = setTimeout(() => {
+      if (current.screen?.getVideoTracks()[0] === track && track.readyState === "live")
+        track.applyConstraints({frameRate: displayRate}).catch(() => {});
+    }, 3000);
+  }
+
+  async function prioritizeMotion(sender) {
+    try {
+      const parameters = sender.getParameters();
+      parameters.degradationPreference = "maintain-framerate";
+      await sender.setParameters(parameters);
+    } catch {
+      // Optional tuning must never drop the peer or its audio.
+    }
+  }
+
   async function updateScreen(link) {
     if (!link.screen || !link.started || !call) return;
     const stream = call.screen;
     const track = stream?.getVideoTracks()[0] || null;
     if (link.videoSender) await link.videoSender.replaceTrack(track);
     else if (track) link.videoSender = link.pc.addTrack(track, stream);
+    if (track && call && !link.announced) {
+      refreshOnStart(call, track);
+      await prioritizeMotion(link.videoSender);
+    }
     if (link.announced !== !!track) {
       link.announced = !!track;
       signal(link, {screen: track ? "started" : "stopped"});
@@ -224,6 +253,7 @@
 
   function stopScreen(current) {
     if (!current?.screen) return;
+    clearTimeout(current.refreshTimer);
     current.screen.getTracks().forEach(track => track.stop());
     current.screen = null;
     current.arrivals = "";
@@ -269,7 +299,9 @@
     current.arrivals = "";
     draw();
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {frameRate: displayRate}, audio: false
+      });
       const track = stream.getVideoTracks()[0];
       if (call !== current || !track || track.readyState === "ended") {
         stream.getTracks().forEach(item => item.stop());
@@ -312,8 +344,11 @@
     pc.onicecandidate = ({candidate}) => {
       if (candidate) signal(link, candidate.toJSON());
     };
-    pc.ontrack = ({track, streams}) => {
+    pc.ontrack = ({track, streams, receiver}) => {
       if (link.screen && (track.kind === "video" || streams.some(stream => stream.id === "wavecove-screen"))) {
+        if (track.kind === "video" && receiver && "jitterBufferTarget" in receiver) {
+          try { receiver.jitterBufferTarget = 0; } catch { /* Keep adaptive buffering. */ }
+        }
         for (const old of link.media.getTracks().filter(item => item.kind === track.kind)) link.media.removeTrack(old);
         link.media.addTrack(track);
         track.onended = () => { link.media.removeTrack(track); draw(); };

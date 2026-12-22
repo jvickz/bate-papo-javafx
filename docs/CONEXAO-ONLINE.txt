@@ -1,4 +1,4 @@
-WAVE COVE 1.17.7 — CONEXÃO PELA INTERNET
+WAVE COVE 1.17.8 — CONEXÃO PELA INTERNET
 
 Em cada computador Windows x64, extraia Wave-Cove-Windows-x64.zip inteiro
 e clique duas vezes em Abrir Wave Cove.cmd dentro da pasta extraída.
