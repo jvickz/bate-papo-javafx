@@ -7,7 +7,15 @@ public final class DirectChat {
     public static final int PAGE_SIZE = 50;
     public static final String IMAGE_HISTORY_HEADER = "X-Wavecove-Direct-Images";
 
+    public static final String LIVE_CAPABILITY = "direct-live-v1";
+    public static final String PREVIOUS_ID_HEADER = "X-Wavecove-Previous-Id";
+
     private DirectChat() {}
+
+    /** Previous committed ID for this pair (0 if empty, -1 if unknown). Never infer it from id - 1. */
+    public record Delivery(Message message, long previousId) {
+        @Override public String toString() { return "Private delivery"; }
+    }
 
     public record Message(long id, String sender, String recipient, String text, String time,
                           @JsonInclude(JsonInclude.Include.NON_NULL) Image image) {

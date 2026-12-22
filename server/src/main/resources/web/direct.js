@@ -384,6 +384,42 @@
       }
     }
 
+    function messageLine(m) {
+      const mine = m.sender.toLowerCase() === username.toLowerCase();
+      const line = node("li", undefined, mine ? "dm-line dm-mine" : "dm-line");
+      const meta = node("div", undefined, "dm-meta");
+      const stamp = node("time", timeFormat.format(new Date(m.time)));
+      stamp.dateTime = m.time;
+      meta.append(node("strong", mine ? "Você" : "@" + m.sender), stamp);
+      line.append(meta, m.image ? imageAction(m, mine) : node("p", m.text));
+      return line;
+    }
+
+    // Fall back to history on a gap, a concurrent page load, or an old server.
+    // IDs span every conversation, so only the server knows this pair's last ID.
+    function appendCommitted(m, previousId, mine) {
+      if (!ready || pageBusy || browsing || !m || m.image || !Number.isSafeInteger(m.id) || m.id <= 0 ||
+          typeof m.text !== "string" || typeof m.time !== "string" || !Number.isFinite(Date.parse(m.time)) ||
+          typeof m.sender !== "string" || typeof m.recipient !== "string" ||
+          m.sender.toLowerCase() !== (mine ? username : peer).toLowerCase() ||
+          m.recipient.toLowerCase() !== (mine ? peer : username).toLowerCase()) return false;
+      const last = page.at(-1)?.id || 0;
+      if (m.id <= last) return true;
+      if (previousId !== last || !mine && !atBottom()) return false;
+      page.push(m);
+      history.append(messageLine(m));
+      if (page.length > pageSize) {
+        page.shift();
+        history.firstElementChild.remove();
+        older.hidden = false;
+      }
+      latest.hidden = true;
+      notice.textContent = mine ? "" : "Novas mensagens recebidas.";
+      history.scrollTop = history.scrollHeight;
+      void markRead();
+      return true;
+    }
+
     async function loadPage(previous) {
       if (pageBusy || !peer) return;
       const version = generation;
@@ -401,16 +437,7 @@
         browsing = previous;
         page = rows;
         const fragment = document.createDocumentFragment();
-        for (const m of rows) {
-          const mine = m.sender.toLowerCase() === username.toLowerCase();
-          const line = node("li", undefined, mine ? "dm-line dm-mine" : "dm-line");
-          const meta = node("div", undefined, "dm-meta");
-          const stamp = node("time", timeFormat.format(new Date(m.time)));
-          stamp.dateTime = m.time;
-          meta.append(node("strong", mine ? "Você" : "@" + m.sender), stamp);
-          line.append(meta, m.image ? imageAction(m, mine) : node("p", m.text));
-          fragment.append(line);
-        }
+        for (const m of rows) fragment.append(messageLine(m));
         history.replaceChildren(fragment);
         older.hidden = rows.length < pageSize;
         latest.hidden = !previous;
@@ -514,11 +541,17 @@
       draft.sending = true;
       controls();
       try {
+        let saved = null, previousId = -1;
         if (image) {
           await request(path("images", destination) + "/" + image.id + "?once=" + image.once,
             image.file, {"Content-Type": image.mime});
         } else {
-          await request(path("messages", destination), { clientId: draft.id, text: body });
+          const response = await request(path("messages", destination), { clientId: draft.id, text: body });
+          const cursor = response.headers.get("X-Wavecove-Previous-Id");
+          if (cursor !== null) {
+            previousId = Number(cursor);
+            saved = await response.json();
+          }
         }
         if (lifetime.signal.aborted) return;
         if (image) delete draft.image;
@@ -529,7 +562,7 @@
         if (key === peer.toLowerCase()) {
           editor.value = draft.text;
           if (pageBusy) refreshAfterSend = true;
-          else await loadPage(false);
+          else if (!appendCommitted(saved, previousId, true)) await loadPage(false);
           if (key === peer.toLowerCase()) editor.focus();
         }
         void refreshCatalog();
@@ -581,9 +614,12 @@
       onBack?.();
     }
     dispose = close;
-    notify = (sender, id) => {
+    notify = (sender, id, delivery) => {
       if (document.hidden) return; // visibilitychange catches up when the tab returns.
-      if (typeof sender === "string" && sender.toLowerCase() === peer.toLowerCase()) refreshIfBehind(id);
+      if (typeof sender === "string" && sender.toLowerCase() === peer.toLowerCase()) {
+        if (delivery?.message?.id !== id || !appendCommitted(delivery?.message, delivery?.previousId, false))
+          refreshIfBehind(id);
+      }
       void refreshCatalog();
     };
     find(".dm-close").addEventListener("click", close);
@@ -596,5 +632,5 @@
     void loadFriends();
   }
 
-  window.WavecoveDirect = Object.freeze({ open, close: () => dispose?.(), changed: (sender, id) => notify?.(sender, id) });
+  window.WavecoveDirect = Object.freeze({ open, close: () => dispose?.(), changed: (sender, id, delivery) => notify?.(sender, id, delivery) });
 })();

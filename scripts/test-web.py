@@ -677,6 +677,32 @@ def exercise(browser, url, screenshots):
         expect(b.locator(".dm-history").get_by_text(answer, exact=True)).to_be_visible()
         a.bring_to_front()
         expect(a.locator(".dm-history").get_by_text(answer, exact=True)).to_be_visible(timeout=25000)
+        # A continuous stream must display committed text without a second history request.
+        history_reads = []
+        def observe_history(req):
+            if req.method == "GET" and "/direct/messages/" in req.url:
+                history_reads.append(req.method)
+        for page in (a, b):
+            page.on("request", observe_history)
+        live = "Recebida sem consultar o histórico"
+        b.locator("#dm-text").fill(live)
+        b.locator("#dm-text").press("Enter")
+        for page in (a, b):
+            expect(page.locator(".dm-history").get_by_text(live, exact=True)).to_be_visible()
+            page.remove_listener("request", observe_history)
+        assert not history_reads, "O texto confirmado deve chegar pelo WebSocket"
+
+        # Simulate a missed event. The subsequent cursor must recover both messages in order.
+        a.evaluate("""() => {
+          const original = window.WavecoveDirect;
+          window.WavecoveDirect = {...original, changed() { window.WavecoveDirect = original; }};
+        }""")
+        for text in ("Evento perdido", "Logo depois"):
+            b.locator("#dm-text").fill(text)
+            b.locator("#dm-text").press("Enter")
+            expect(b.locator(".dm-history").get_by_text(text, exact=True)).to_be_visible()
+        expect(a.locator(".dm-history p").last).to_have_text("Logo depois")
+        assert a.locator(".dm-history p").all_text_contents()[-2:] == ["Evento perdido", "Logo depois"]
         for page in (a, b):
             page.locator(".dm-close").click()
             expect(page.locator("#channel-workspace")).to_be_visible()

@@ -1,4 +1,4 @@
-WAVECOVE 1.17.5 — WINDOWS x64
+WAVECOVE 1.17.6 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.

@@ -19,16 +19,18 @@ import java.util.NoSuchElementException;
 import java.util.Properties;
 
 /** The normalized primary key makes concurrent registrations atomic on both supported databases. */
-final class AccountStore {
+final class AccountStore implements AutoCloseable {
     private static final int ITERATIONS = 600_000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] DUMMY_SALT = new byte[16];
     private final String url;
     private final Properties properties;
+    private final com.zaxxer.hikari.HikariDataSource pool;
 
     private AccountStore(String url, Properties properties) {
         this.url = url;
         this.properties = properties;
+        pool = url.startsWith("jdbc:postgresql:") ? openPool(url, properties) : null;
         try (var connection = open(); var statement = connection.createStatement()) {
             if (url.startsWith("jdbc:h2:")) statement.executeUpdate("CREATE SCHEMA IF NOT EXISTS wavecove");
             statement.executeUpdate("""
@@ -42,6 +44,7 @@ final class AccountStore {
                     """);
             statement.executeUpdate("ALTER TABLE wavecove.accounts ADD COLUMN IF NOT EXISTS avatar_png BYTEA");
         } catch (SQLException ex) {
+            close();
             // Driver messages can contain connection details. Keep those out of startup logs.
             throw new IllegalArgumentException("Banco de contas indisponível. Confira a conexão e as permissões.");
         }
@@ -92,6 +95,8 @@ final class AccountStore {
                         URLDecoder.decode(entry[1], StandardCharsets.UTF_8));
             }
         }
+        // A transaction pooler can route the next transaction to another backend.
+        properties.setProperty("prepareThreshold", "0");
         properties.remove("sslhostnameverifier");
         properties.setProperty("sslmode", "verify-full");
         properties.setProperty("sslfactory", "org.postgresql.ssl.LibPQFactory");
@@ -105,7 +110,33 @@ final class AccountStore {
         return URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8);
     }
 
-    Connection open() throws SQLException { return DriverManager.getConnection(url, properties); }
+    // The desktop database stays file-backed and releases its lock after each operation.
+    // For remote PostgreSQL, reuse TLS sessions across independent, short transactions.
+    private static com.zaxxer.hikari.HikariDataSource openPool(String url, Properties properties) {
+        var config = new com.zaxxer.hikari.HikariConfig();
+        config.setPoolName("wavecove-db");
+        config.setJdbcUrl(url);
+        config.setDataSourceProperties(properties);
+        config.setMaximumPoolSize(6);
+        config.setMinimumIdle(2);
+        config.setConnectionTimeout(10_000);
+        config.setValidationTimeout(3_000);
+        config.setMaxLifetime(15 * 60_000);
+        config.setIdleTimeout(90_000);
+        try {
+            return new com.zaxxer.hikari.HikariDataSource(config);
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("Banco de contas indisponível. Confira a conexão e as permissões.");
+        }
+    }
+
+    Connection open() throws SQLException {
+        return pool == null ? DriverManager.getConnection(url, properties) : pool.getConnection();
+    }
+
+    @Override public void close() {
+        if (pool != null) pool.close();
+    }
 
     byte[] avatar(String username) throws SQLException {
         try (var connection = open(); var sql = connection.prepareStatement(

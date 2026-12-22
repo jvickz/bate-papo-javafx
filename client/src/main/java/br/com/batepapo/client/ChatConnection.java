@@ -311,7 +311,7 @@ public final class ChatConnection implements AutoCloseable {
                 if (!active(g, a)) { ws.abort(); return; }
                 socket = ws; lastTraffic = System.nanoTime();
                 write(new Event("hello", "channels-v1", name, "voice-v1", token, resume,
-                        List.of(Attachment.CAPABILITY, Protocol.DELETE_CAPABILITY, VoiceConfig.SCREEN_CAPABILITY), null, channel), g, a);
+                        List.of(Attachment.CAPABILITY, Protocol.DELETE_CAPABILITY, VoiceConfig.SCREEN_CAPABILITY, DirectChat.LIVE_CAPABILITY), null, channel), g, a);
                 ws.request(1);
             });
         }

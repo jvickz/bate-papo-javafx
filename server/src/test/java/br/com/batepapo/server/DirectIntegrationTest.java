@@ -66,6 +66,7 @@ class DirectIntegrationTest {
             var event = recipient.next("directchanged");
             assertEquals(sent.get("id").asText(), event.id());
             assertEquals("Marina", event.name());
+            assertNull(event.direct());
             assertNull(event.text());
             assertNull(event.token());
             assertNull(event.channel());
@@ -74,6 +75,38 @@ class DirectIntegrationTest {
             // A subsequent unicast serves as a barrier on the bystander's socket.
             var own = run(200, "/direct/messages/Luna", nico, send("Outra conversa"));
             assertEquals(own.get("id").asText(), other.next("directchanged").id());
+        }
+    }
+
+    @Test void liveTextIsCommittedAndLinkedOnlyForTheAuthenticatedRecipient() throws Exception {
+        String a = account("register", "Marina"), b = account("register", "Nico"), c = account("register", "Luna");
+        var caps = java.util.List.of(DirectChat.LIVE_CAPABILITY);
+        try (var nico = new ChatServerTest.Peer(server.port());
+             var luna = new ChatServerTest.Peer(server.port())) {
+            nico.send(new br.com.batepapo.protocol.Event("hello", null, "Nico", null, b, null, caps, null));
+            luna.send(new br.com.batepapo.protocol.Event("hello", null, "Luna", null, c, null, caps, null));
+            nico.next("welcome");
+            luna.next("welcome");
+            var first = send("Um texto privado");
+            var initial = http.send(request("/direct/messages/nico", a, first), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, initial.statusCode());
+            assertEquals("0", initial.headers().firstValue(DirectChat.PREVIOUS_ID_HEADER).orElseThrow());
+            var head = nico.next("directchanged").direct();
+            assertNotNull(head);
+            assertEquals(0, head.previousId());
+            assertEquals(first.text(), head.message().text());
+            assertEquals("Nico", head.message().recipient());
+            assertEquals(JSON.readTree(initial.body()), run(200, "/direct/messages/Marina", b, null).get(0));
+            // A different conversation consumes an ID but must not break this pair's cursor.
+            var other = run(200, "/direct/messages/Luna", b, send("Outro par"));
+            assertEquals(other.get("id").asLong(), luna.next("directchanged").direct().message().id());
+            var last = run(200, "/direct/messages/Nico", a, send("Próxima"));
+            var tail = nico.next("directchanged").direct();
+            assertEquals(last.get("id").asLong(), tail.message().id());
+            assertEquals(head.message().id(), tail.previousId());
+            run(200, "/direct/messages/Nico", a, first);
+            assertNull(nico.next("directchanged").direct(), "retries only advertise the existing ID");
+            assertEquals(2, run(200, "/direct/messages/Nico", a, null).size());
         }
     }
 

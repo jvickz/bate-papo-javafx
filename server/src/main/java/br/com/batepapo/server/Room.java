@@ -74,7 +74,7 @@ final class Room {
         long channelRevision, nextUpload;
         boolean supportsChannels, supportsVoice, supportsConference;
         boolean supportsScreen;
-        boolean supportsDelete;
+        boolean supportsDelete, supportsDirect;
         Call call;
         final LinkedHashSet<String> ids = new LinkedHashSet<>();
 
@@ -253,13 +253,17 @@ final class Room {
         }
     }
 
-    synchronized void directChanged(DirectChat.Message saved) {
-        // Never broadcast private activity to a channel. The recipient fetches content over authenticated HTTP.
-        members.values().stream()
-                .filter(m -> saved.recipient().equals(m.name) && m.name.equals(accountSessions.owner(m.accountToken)))
-                .findFirst()
-                .ifPresent(m -> send(m, new Event("directchanged", Long.toString(saved.id()), saved.sender(),
-                        null, null, null, null, null)));
+    synchronized void directChanged(DirectChat.Delivery delivery) {
+        var saved = delivery.message();
+        // Unicast only after commit. Never use channel history or a channel broadcast for private data.
+        for (var member : members.values()) {
+            if (!saved.recipient().equals(member.name) || !member.name.equals(accountSessions.owner(member.accountToken)))
+                continue;
+            boolean live = member.supportsDirect && delivery.previousId() >= 0 && saved.image() == null;
+            send(member, new Event("directchanged", Long.toString(saved.id()), saved.sender(),
+                    null, null, null, null, null, null, live ? delivery : null));
+            return;
+        }
     }
 
     synchronized void groupsChanged(GroupStore.Group group) {
@@ -430,6 +434,8 @@ final class Room {
         member.supportsChannels = CHANNELS_CAPABILITY.equals(event.id());
         member.supportsDelete = accountSessions != null && member.supportsChannels && event.users() != null
                 && event.users().contains(Protocol.DELETE_CAPABILITY);
+        member.supportsDirect = accountSessions != null && event.users() != null
+                && event.users().contains(DirectChat.LIVE_CAPABILITY);
         member.supportsVoice = member.supportsChannels && VOICE_CAPABILITY.equals(event.text());
         member.supportsConference = member.supportsVoice || member.supportsChannels && event.users() != null
                 && event.users().contains("conference-v1");

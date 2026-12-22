@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.17.5.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.17.6.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -54,7 +54,7 @@ O link carrega a chave no trecho após `#`. O navegador retira esse trecho da ba
 4. Use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. Se marcar **Visualização única**, apenas o destinatário pode abrir a imagem e o servidor remove os dados da imagem ao autorizar a primeira abertura. A foto fica guardada até lá, sem expiração automática. O destinatário pode cancelar antes de confirmar. Após a confirmação, uma falha de rede pode consumir a abertura sem exibir a imagem. A função não impede capturas de tela.
 5. Abra a conversa para ler e responder. **Carregar anteriores** recupera as mensagens mais antigas. O histórico continua disponível ao fechar o aplicativo, trocar de computador ou reiniciar o servidor.
 
-A partir da versão 1.17.2, o servidor avisa apenas o destinatário conectado assim que salva o texto ou a imagem. O aplicativo busca as mensagens novas pelo histórico autenticado e atualiza a conversa sem esperar pela consulta periódica. A sincronização também ocorre ao reconectar. Atualize o aplicativo Windows ou recarregue o site para receber os avisos.
+Na versão 1.17.6, o servidor envia o texto salvo pela conexão do destinatário. Com a conversa aberta e em dia, o texto aparece sem uma nova consulta ao histórico. Se faltar uma mensagem ou a conexão cair, o aplicativo sincroniza o histórico. As imagens continuam a ser obtidas separadamente, com autenticação. Atualize o aplicativo Windows ou recarregue o site para receber os textos dessa forma.
 
 O recurso usa o banco de contas e requer o servidor 1.11 ou posterior. O servidor recebe o texto via HTTPS e só fornece o histórico às duas contas envolvidas. Quem envia precisa de conexão com o servidor. Fotos, vídeos e chamadas seguem disponíveis nos canais.
 

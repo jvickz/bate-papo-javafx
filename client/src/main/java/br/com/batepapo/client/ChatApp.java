@@ -864,7 +864,7 @@ public final class ChatApp extends Application {
                 } else showChat();
             }
             case "directchanged" -> {
-                if (directInbox != null) directInbox.messageAvailable(e.name(), e.id());
+                if (directInbox != null) directInbox.messageAvailable(e.name(), e.id(), e.direct());
             }
             case "joined" -> { confirmChannel(e.channel()); channelName.clear(); }
             case "attachments" -> { attachmentsReady = true; refreshAttachmentButton(); }

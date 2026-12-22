@@ -394,7 +394,7 @@
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       transmit({type: "hello", id: "channels-v1", name: session.name, token: session.token,
-        session: resume, channel, users: ["delete-v1", "conference-v1"]});
+        session: resume, channel, users: ["direct-live-v1", "delete-v1", "conference-v1"]});
     });
     ws.addEventListener("message", event => {
       if (socket !== ws) return;
@@ -445,7 +445,7 @@
     }
     if (state !== "online") return;
     if (event.type === "directchanged") {
-      window.WavecoveDirect?.changed?.(event.name, Number(event.id));
+      window.WavecoveDirect?.changed?.(event.name, Number(event.id), event.direct);
       return;
     }
     if (event.type.startsWith("conf")) {

@@ -23,6 +23,7 @@ class AccountStoreTest {
                 + "&sslfactory=unsafe&sslhostnameverifier=unsafe&sslrootcert=other&ApplicationName=Wave%20Test");
         assertEquals("", AccountStore.configurePostgresTls(address, pooler));
         assertEquals("verify-full", pooler.getProperty("sslmode"));
+        assertEquals("0", pooler.getProperty("prepareThreshold"));
         assertEquals("org.postgresql.ssl.LibPQFactory", pooler.getProperty("sslfactory"));
         assertTrue(Path.of(pooler.getProperty("sslrootcert")).isAbsolute());
         assertNull(pooler.getProperty("sslhostnameverifier"));

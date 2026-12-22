@@ -5,7 +5,11 @@ import java.util.List;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record Event(String type, String id, String name, String text, String token,
-                    String session, List<String> users, String time, String channel) {
+                    String session, List<String> users, String time, String channel, DirectChat.Delivery direct) {
+    public Event(String type, String id, String name, String text, String token,
+                 String session, List<String> users, String time, String channel) {
+        this(type, id, name, text, token, session, users, time, channel, null);
+    }
     public Event(String type, String id, String name, String text, String token,
                  String session, List<String> users, String time) {
         this(type, id, name, text, token, session, users, time, null);

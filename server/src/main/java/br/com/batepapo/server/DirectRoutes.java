@@ -91,14 +91,17 @@ final class DirectRoutes {
             var data = body(ctx);
             String id = clientId(data.path("clientId").textValue());
             String text = Protocol.validateText(data.path("text").textValue());
-            sent(ctx, store.send(owner, peer(ctx), new DirectChat.Send(id, text)));
+            var delivery = store.sendText(owner, peer(ctx), new DirectChat.Send(id, text));
+            if (delivery.previousId() >= 0)
+                ctx.header(DirectChat.PREVIOUS_ID_HEADER, Long.toString(delivery.previousId()));
+            sent(ctx, delivery);
         });
     }
 
-    private void sent(Context ctx, DirectChat.Message saved) throws IOException {
+    private void sent(Context ctx, DirectChat.Delivery delivery) throws IOException {
         // Both store operations commit before returning. History remains authoritative on retries.
-        room.directChanged(saved);
-        respond(ctx, saved);
+        room.directChanged(delivery);
+        respond(ctx, delivery.message());
     }
 
     void findPerson(Context ctx) throws IOException {
@@ -131,7 +134,8 @@ final class DirectRoutes {
             if (bytes.length > type.limit()) throw new RequestError(413, "A imagem pode ter até 5 MB.");
             if (!AttachmentRoutes.validContent(type, bytes))
                 throw new RequestError(415, "Use uma imagem JPG ou PNG válida, de até 8 megapixels.");
-            sent(ctx, store.sendImage(owner, destination, id, type.mime(), "true".equals(once), bytes));
+            var image = store.sendImage(owner, destination, id, type.mime(), "true".equals(once), bytes);
+            sent(ctx, new DirectChat.Delivery(image, -1));
         });
     }
 

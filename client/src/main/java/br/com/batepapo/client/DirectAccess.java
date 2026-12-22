@@ -178,12 +178,19 @@ final class DirectAccess implements AutoCloseable {
     }
 
     CompletableFuture<DirectChat.Message> send(String peer, UUID id, String text) {
+        return sendWithReceipt(peer, id, text).thenApply(DirectChat.Delivery::message);
+    }
+
+    CompletableFuture<DirectChat.Delivery> sendWithReceipt(String peer, UUID id, String text) {
         var body = new DirectChat.Send(id.toString(), Protocol.validateText(text));
-        return request(peerPath("messages", peer), body, 32 * 1024).thenApply(bytes -> {
-            var row = decode(bytes, DirectChat.Message.class);
+        return request(peerPath("messages", peer), body, 32 * 1024, null).thenApply(response -> {
+            var row = decode(response.body(), DirectChat.Message.class);
             checkMessage(row, peer);
             if (!username.equalsIgnoreCase(row.sender()) || !text.equals(row.text())) throw invalidResponse();
-            return row;
+            long previous = -1;
+            try { previous = response.headers().firstValueAsLong(DirectChat.PREVIOUS_ID_HEADER).orElse(-1); }
+            catch (NumberFormatException ignored) { /* Recover from authoritative history. */ }
+            return new DirectChat.Delivery(row, previous);
         });
     }
 
@@ -294,7 +301,7 @@ final class DirectAccess implements AutoCloseable {
         throw invalidResponse();
     }
 
-    private void checkMessage(DirectChat.Message row, String peer) {
+    void checkMessage(DirectChat.Message row, String peer) {
         if (row.id() <= 0 || !(username.equalsIgnoreCase(row.sender()) && peer.equalsIgnoreCase(row.recipient())
                 || peer.equalsIgnoreCase(row.sender()) && username.equalsIgnoreCase(row.recipient()))) throw invalidResponse();
         try { Protocol.validateText(row.text()); } catch (IllegalArgumentException ex) { throw invalidResponse(); }

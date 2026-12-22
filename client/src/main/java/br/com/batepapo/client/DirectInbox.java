@@ -394,14 +394,36 @@ final class DirectInbox implements AutoCloseable {
         else fetchThreads();
     }
 
-    void messageAvailable(String sender, String id) {
+    void messageAvailable(String sender, String id, DirectChat.Delivery delivery) {
         if (closed) return;
         if (peer != null && peer.equalsIgnoreCase(sender)) {
-            try { latestKnown = Math.max(latestKnown, Long.parseLong(id)); }
-            catch (NumberFormatException ignored) { /* Use the catalog below. */ }
+            try {
+                long incoming = Long.parseLong(id);
+                latestKnown = Math.max(latestKnown, incoming);
+                if (delivery != null && delivery.message() != null && incoming == delivery.message().id()
+                        && peer.equalsIgnoreCase(delivery.message().sender())) appendCommitted(delivery);
+            } catch (NumberFormatException ignored) { /* Recover from the catalog below. */ }
             refreshIfBehind();
         }
         fetchThreads();
+    }
+
+    // A global ID gap can belong to another conversation. Only append when this pair's
+    // previous ID matches our tail. If history is loading, let that request reconcile it.
+    private boolean appendCommitted(DirectChat.Delivery delivery) {
+        if (!peerReady || pageBusy || hasNewerPage || !displayed()) return false;
+        var message = delivery.message();
+        var items = messages.getItems();
+        long last = items.isEmpty() ? 0 : items.getLast().id();
+        if (message.id() <= last) return true;
+        if (delivery.previousId() != last || message.image() != null) return false;
+        try { access.checkMessage(message, peer); }
+        catch (IllegalStateException invalid) { return false; }
+        boolean follow = atEnd;
+        items.add(message);
+        if (follow) scrollToLatest();
+        markRead();
+        return true;
     }
 
     private void refreshIfBehind() {
@@ -535,9 +557,10 @@ final class DirectInbox implements AutoCloseable {
         attempt.sending = true;
         notice.setText("");
         updateControls();
-        var request = image == null ? access.send(destination, attempt.id, body)
-                : access.sendImage(destination, attempt.id, image.file(), image.type(), image.once());
-        request.whenComplete((saved, failure) -> Platform.runLater(() -> {
+        var request = image == null ? access.sendWithReceipt(destination, attempt.id, body)
+                : access.sendImage(destination, attempt.id, image.file(), image.type(), image.once())
+                        .thenApply(saved -> new DirectChat.Delivery(saved, -1));
+        request.whenComplete((delivery, failure) -> Platform.runLater(() -> {
             if (closed) return;
             attempt.sending = false;
             boolean selected = key.equals(key(peer));
@@ -550,9 +573,9 @@ final class DirectInbox implements AutoCloseable {
                 }
                 if (selected) {
                     notice.setText("");
-                    latestKnown = Math.max(latestKnown, saved.id());
+                    latestKnown = Math.max(latestKnown, delivery.message().id());
                     if (pageBusy) refreshAfterSend = true;
-                    else loadPage(hasNewerPage ? Page.LATEST : Page.REFRESH);
+                    else if (!appendCommitted(delivery)) loadPage(hasNewerPage ? Page.LATEST : Page.REFRESH);
                     updateControls();
                     composer.requestFocus();
                 }
@@ -614,9 +637,22 @@ final class DirectInbox implements AutoCloseable {
     private void scrollToLatest() {
         // scrollTo alone can leave the last variable-height bubble partly clipped.
         // Measure the new cells before pinning the viewport, only if we were following the tail.
+        var last = messages.getItems().getLast();
         messages.scrollTo(messages.getItems().size() - 1);
         messages.layout();
-        if (messages.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) flow.setPosition(1);
+        if (messages.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+            flow.setPosition(1);
+            // A second layout pulse may change the estimated height of wrapped rows.
+            Platform.runLater(() -> {
+                if (closed || messages.getItems().isEmpty() || messages.getItems().getLast() != last) return;
+                messages.layout();
+                var cell = flow.getLastVisibleCell();
+                if (cell != null && cell.getIndex() == messages.getItems().size() - 1) {
+                    double clipped = cell.getBoundsInParent().getMaxY() - flow.getHeight();
+                    if (clipped > 0) flow.scrollPixels(Math.ceil(clipped));
+                }
+            });
+        }
     }
 
     private void watchScroll() {

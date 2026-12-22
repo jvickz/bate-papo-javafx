@@ -128,16 +128,20 @@ final class DirectStore {
     }
 
     DirectChat.Message send(String owner, String peer, DirectChat.Send send) throws SQLException {
-        return send(owner, peer, send, null, null);
+        return sendText(owner, peer, send).message();
+    }
+
+    DirectChat.Delivery sendText(String owner, String peer, DirectChat.Send send) throws SQLException {
+        return save(owner, peer, send, null, null);
     }
 
     DirectChat.Message sendImage(String owner, String peer, String clientId, String mime, boolean once, byte[] bytes)
             throws SQLException {
         String preview = once ? "Imagem de visualização única" : "Imagem";
-        return send(owner, peer, new DirectChat.Send(clientId, preview), new DirectChat.Image(mime, once, false), bytes);
+        return save(owner, peer, new DirectChat.Send(clientId, preview), new DirectChat.Image(mime, once, false), bytes).message();
     }
 
-    private DirectChat.Message send(String owner, String peer, DirectChat.Send send, DirectChat.Image image,
+    private DirectChat.Delivery save(String owner, String peer, DirectChat.Send send, DirectChat.Image image,
                                     byte[] bytes) throws SQLException {
         var pair = Pair.of(owner, peer);
         String senderKey = owner.toLowerCase(Locale.ROOT);
@@ -147,17 +151,21 @@ final class DirectStore {
             try {
                 // Acquire participant locks in a consistent order. This also serializes retries across peers
                 // and ensures committed IDs within a conversation always follow delivery order.
+                String recipient;
                 try (var lock = db.prepareStatement("""
-                        SELECT username_key FROM wavecove.accounts WHERE username_key IN (?, ?)
+                        SELECT username_key, display_name FROM wavecove.accounts WHERE username_key IN (?, ?)
                         ORDER BY username_key FOR UPDATE
                         """)) {
                     lock.setString(1, pair.a);
                     lock.setString(2, pair.b);
                     try (var rows = lock.executeQuery()) {
-                        if (!rows.next() || !rows.next()) throw new NoSuchElementException();
+                        if (!rows.next()) throw new NoSuchElementException();
+                        boolean firstIsSender = senderKey.equals(rows.getString(1));
+                        String first = rows.getString(2);
+                        if (!rows.next()) throw new NoSuchElementException();
+                        recipient = firstIsSender ? rows.getString(2) : first;
                     }
                 }
-                String recipient = peerName(db, peer);
                 try (var existing = db.prepareStatement("""
                         SELECT id, account_a, account_b, body, sent_at, image_type, image_once, image_hash,
                                image_once AND image_data IS NULL AS image_opened FROM wavecove.direct_messages
@@ -176,24 +184,31 @@ final class DirectStore {
                             }
                             var saved = new DirectChat.Message(rows.getLong(1), owner, recipient, send.text(), rows.getString(5), savedImage);
                             db.commit();
-                            return saved;
+                            // A replay refers to an older commit, not necessarily the current tail.
+                            return new DirectChat.Delivery(saved, -1);
                         }
                     }
                 }
                 Instant now = clock.instant();
                 // The sender row is already locked, so concurrent sends use the same five-message quota.
                 // A retry of an acknowledged write returns its original ID before reaching this check.
+                long previousId;
                 try (var limit = db.prepareStatement("""
-                        SELECT sent_at FROM wavecove.direct_messages WHERE sender_key = ?
-                        ORDER BY id DESC LIMIT 1 OFFSET 4
+                        SELECT (SELECT sent_at FROM wavecove.direct_messages WHERE sender_key = ?
+                                ORDER BY id DESC LIMIT 1 OFFSET 4),
+                               (SELECT latest_id FROM wavecove.direct_threads WHERE account_a = ? AND account_b = ?)
                         """)) {
                     limit.setString(1, senderKey);
+                    limit.setString(2, pair.a);
+                    limit.setString(3, pair.b);
                     try (var rows = limit.executeQuery()) {
-                        if (rows.next() && Instant.parse(rows.getString(1)).isAfter(now.minusSeconds(1)))
+                        if (!rows.next()) throw new SQLException("Conversa indisponível.");
+                        if (rows.getString(1) != null && Instant.parse(rows.getString(1)).isAfter(now.minusSeconds(1)))
                             throw new SendRateExceeded();
+                        previousId = rows.getLong(2); // NULL becomes zero for a brand new conversation.
                     }
                 }
-                try (var thread = db.prepareStatement("""
+                if (previousId == 0) try (var thread = db.prepareStatement("""
                         INSERT INTO wavecove.direct_threads(account_a, account_b)
                         SELECT ?, ? WHERE NOT EXISTS (
                           SELECT 1 FROM wavecove.direct_threads WHERE account_a = ? AND account_b = ?)
@@ -237,7 +252,8 @@ final class DirectStore {
                     update.executeUpdate();
                 }
                 db.commit();
-                return new DirectChat.Message(id, owner, recipient, send.text(), time, image);
+                return new DirectChat.Delivery(
+                        new DirectChat.Message(id, owner, recipient, send.text(), time, image), previousId);
             } catch (RuntimeException | SQLException e) {
                 db.rollback();
                 throw e;

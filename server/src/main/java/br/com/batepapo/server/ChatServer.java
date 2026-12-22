@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 public final class ChatServer implements AutoCloseable {
     private final Javalin app;
     private final Room room;
+    private final AccountStore accounts;
     private final SecretRelay secretRelay = new SecretRelay();
     private final int port;
     private final TurnCredentialsProvider turn;
@@ -30,6 +31,7 @@ public final class ChatServer implements AutoCloseable {
 
     ChatServer(String token, int port, TurnCredentialsProvider turn, AccountStore store) {
         this.port = port;
+        this.accounts = store;
         this.turn = turn;
         var sessions = store == null ? null : new AccountSessions(System::nanoTime);
         var groups = store == null ? null : new GroupStore(store);
@@ -120,6 +122,7 @@ public final class ChatServer implements AutoCloseable {
         room.shutdown();
         secretRelay.shutdown();
         if (turn != null) turn.close();
-        app.stop();
+        try { app.stop(); }
+        finally { if (accounts != null) accounts.close(); }
     }
 }
