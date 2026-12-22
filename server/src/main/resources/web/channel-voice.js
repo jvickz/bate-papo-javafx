@@ -91,9 +91,17 @@
       actions.append(button("Sair da chamada", () => leave(true)));
       if (call.ice && screenProtocol && navigator.mediaDevices?.getDisplayMedia) {
         const control = button(call.screen ? "Parar compartilhamento" : "Compartilhar tela",
-          () => call?.screen ? stopScreen(call) : share());
+          () => call?.screen ? stopScreen(call) : confirmShare());
         control.disabled = call.picking;
-        actions.append(control);
+        if (call.screen) {
+          const audience = document.createElement("p");
+          audience.className = "conference-audience";
+          audience.role = call.arrivals ? "alert" : "status";
+          audience.textContent = call.arrivals || "Você está compartilhando a tela. Quem entrar na chamada também poderá vê-la.";
+          panel.append(audience);
+          control.classList.add("conference-stop");
+          actions.prepend(control);
+        } else actions.append(control);
       }
       if ([...links.values()].some(link => link.blocked)) actions.append(button("Ouvir chamada", async () => {
         for (const link of links.values()) {
@@ -153,6 +161,7 @@
     roster = [];
     if (old) {
       clearTimeout(old.timer);
+      old.confirmation?.close();
       old.stream?.getTracks().forEach(track => track.stop());
       old.screen?.getTracks().forEach(track => track.stop());
       for (const id of [...links.keys()]) closeLink(id);
@@ -217,14 +226,47 @@
     if (!current?.screen) return;
     current.screen.getTracks().forEach(track => track.stop());
     current.screen = null;
+    current.arrivals = "";
     for (const link of links.values()) enqueue(link, () => updateScreen(link));
     draw();
+  }
+
+  function confirmShare() {
+    const current = call;
+    if (!current?.ice || current.picking || current.screen || current.confirmation) return;
+    const dialog = document.createElement("dialog");
+    current.confirmation = dialog;
+    dialog.className = "conference-confirm";
+    dialog.setAttribute("aria-labelledby", "conference-confirm-title");
+    dialog.setAttribute("aria-describedby", "conference-confirm-text");
+    const title = document.createElement("h2");
+    title.id = "conference-confirm-title";
+    title.textContent = "Compartilhar tela na chamada do grupo";
+    const text = document.createElement("p");
+    text.id = "conference-confirm-text";
+    text.textContent = "Todos na chamada, inclusive quem entrar depois, poderão ver o que você compartilhar. Se escolher o monitor inteiro, oculte notificações e janelas privadas.";
+    const actions = document.createElement("div");
+    const cancel = button("Cancelar", () => dialog.close());
+    const choose = button("Escolher tela", () => {
+      dialog.close();
+      if (call === current) share();
+    });
+    choose.className = "primary";
+    actions.append(cancel, choose);
+    dialog.append(title, text, actions);
+    dialog.addEventListener("close", () => {
+      current.confirmation = null;
+      dialog.remove();
+    }, {once: true});
+    view.mount.append(dialog);
+    dialog.showModal();
   }
 
   async function share() {
     const current = call;
     if (!current?.ice || current.picking || current.screen) return;
     current.picking = true;
+    current.arrivals = "";
     draw();
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
@@ -339,6 +381,13 @@
       if (event.type === "confroster" && call) {
         const previous = roster;
         roster = event.users || [];
+        if (call.screen || call.picking) {
+          const added = roster.filter(name => name !== view.username && !previous.includes(name));
+          if (added.length) {
+            call.arrivals = added.map(name => "@" + name).join(", ") + (added.length === 1
+              ? " entrou na chamada e pode ver sua tela." : " entraram na chamada e podem ver sua tela.");
+          } else if (previous.some(name => !roster.includes(name))) call.arrivals = "";
+        }
         draw();
         for (const name of roster) if (!previous.includes(name)) view.refreshAvatar(name);
         return;

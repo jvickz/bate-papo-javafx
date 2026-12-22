@@ -1,7 +1,7 @@
 param([switch]$SkipTests, [switch]$Installer, [switch]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Split-Path $PSScriptRoot -Parent)).Path
-$appVersion = '1.17.4'
+$appVersion = '1.17.5'
 $toolsDir = Join-Path $env:LOCALAPPDATA 'BatePapo\build-tools'
 & "$PSScriptRoot\bootstrap.ps1"
 $mavenArgs = @('-B', '-ntp', 'package')

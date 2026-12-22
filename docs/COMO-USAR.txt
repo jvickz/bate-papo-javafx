@@ -1,4 +1,4 @@
-WAVECOVE 1.17.4 — WINDOWS x64
+WAVECOVE 1.17.5 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
    Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
@@ -61,7 +61,9 @@ no banco do servidor mesmo depois que os dois fecharem o aplicativo.
 
 Clique no clipe da conversa privada para enviar uma imagem JPG ou PNG de até
 5 MB e 8 megapixels. Marque Visualização única antes de enviar para permitir
-uma só abertura pelo destinatário.
+uma só abertura pelo destinatário. A foto fica guardada até lá. Cancelar
+antes de confirmar preserva a abertura. Se a conexão cair após a confirmação,
+a foto pode ser consumida antes de aparecer. É possível capturar a tela.
 
 CONVERSAS NOS CANAIS DE GRUPO
 
@@ -106,6 +108,9 @@ O histórico e o rascunho ficam separados por canal durante a sessão,
 somente na memória: até 500 itens por canal, em no máximo 20 canais.
 Trocar de canal preserva esses dados para quando você voltar.
 Sair da conta ou fechar o aplicativo limpa o histórico local dos canais.
+Ao sair, o Wavecove tenta encerrar a sessão no servidor. Se a rede falhar,
+ele tenta mais uma vez e avisa se não receber confirmação. A sessão remota
+pode permanecer válida até 12 horas após a entrada.
 O servidor guarda os grupos, seus membros e os canais criados.
 
 O programa precisa de um servidor publicado para conversar pela internet.

@@ -141,6 +141,8 @@ def check_windows(url, jar, host, pages, browser_name):
                 join_call(page)
                 expect_screen(page, name, "red")
             host.get_by_role("button", name="Compartilhar tela", exact=True).click()
+            host.get_by_role("dialog", name="Compartilhar tela na chamada do grupo").get_by_role(
+                "button", name="Escolher tela", exact=True).click()
             expect_screen(pages[1], browser_name, "green")
             command("receive")
             assert result.get(timeout=60) == "WINDOWS_VIDEO_OK", "Windows failed to render the browser screen"

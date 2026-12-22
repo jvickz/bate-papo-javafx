@@ -38,6 +38,13 @@ public final class ChatServer implements AutoCloseable {
         app = Javalin.create(config -> {
             config.startup.showJavalinBanner = false;
             config.startup.showOldJavalinVersionWarning = false;
+            // TLS terminates at the hosting proxy. This header is only a browser policy,
+            // never a way to authorize the request. Leave plain local HTTP unchanged.
+            config.routes.before(ctx -> {
+                if (ctx.req().isSecure() || "https".equalsIgnoreCase(ctx.header("X-Forwarded-Proto"))) {
+                    ctx.header("Strict-Transport-Security", "max-age=2592000");
+                }
+            });
             config.jetty.host = System.getenv().getOrDefault("WAVECOVE_BIND_ADDRESS", "0.0.0.0");
             if (store != null) {
                 config.staticFiles.add(files -> {
@@ -90,7 +97,8 @@ public final class ChatServer implements AutoCloseable {
             }
             config.routes.post(Attachment.PATH, attachments::upload);
             config.routes.get(Attachment.PATH + "/{id}", attachments::download);
-            config.routes.ws("/secret/{room}/{slot}", secretRelay::configure);
+            config.routes.ws("/secret", secretRelay::configure);
+            config.routes.ws("/secret/{room}/{slot}", secretRelay::configureLegacy);
             config.routes.ws("/chat", ws -> {
                 ws.onConnect(ctx -> room.open(ctx.sessionId, new SocketPeer(ctx.session)));
                 ws.onMessage(ctx -> room.receive(ctx.sessionId, ctx.message()));

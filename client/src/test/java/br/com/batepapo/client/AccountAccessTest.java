@@ -35,6 +35,42 @@ class AccountAccessTest {
         } finally { server.stop(0); }
     }
 
+    @Test void logoutRetriesOnlyTransientFailuresAndWaitsForConfirmationOnClose() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var attempts = new AtomicInteger();
+        var unexpected = new AtomicInteger();
+        String token = "x".repeat(43);
+        server.createContext("/accounts/logout", exchange -> {
+            try (exchange) {
+                if (!"POST".equals(exchange.getRequestMethod())
+                        || !("Bearer " + token).equals(exchange.getRequestHeaders().getFirst("Authorization")))
+                    unexpected.incrementAndGet();
+                int status = switch (attempts.incrementAndGet()) {
+                    case 1 -> 204;
+                    case 2 -> 401;
+                    case 3, 4, 5 -> 503;
+                    default -> 204;
+                };
+                exchange.sendResponseHeaders(status, -1);
+            }
+        });
+        server.start();
+        String address = "http://127.0.0.1:" + server.getAddress().getPort();
+        try (var access = new AccountAccess()) {
+            assertTrue(access.logout(address, token).get(5, TimeUnit.SECONDS));
+            assertEquals(1, attempts.get());
+            assertFalse(access.logout(address, token).get(5, TimeUnit.SECONDS));
+            assertEquals(2, attempts.get());
+            assertFalse(access.logout(address, token).get(5, TimeUnit.SECONDS));
+            assertEquals(4, attempts.get());
+            var pending = access.logout(address, token);
+            access.close();
+            assertTrue(pending.get(5, TimeUnit.SECONDS));
+            assertEquals(6, attempts.get());
+            assertEquals(0, unexpected.get());
+        } finally { server.stop(0); }
+    }
+
     @Test void rejectsUnrelatedIdentityAndMasksTheSessionToken() throws Exception {
         String token = "a".repeat(43);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

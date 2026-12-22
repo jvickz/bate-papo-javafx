@@ -74,7 +74,7 @@ final class SecretSession implements AutoCloseable {
     }
 
     private SecretSession(String address, String room, byte[] key, boolean host, Listener listener) {
-        URI endpoint = Protocol.serverUri(address).resolve("/secret/" + room + (host ? "/host" : "/guest") + "?media=1&leave=1");
+        URI endpoint = Protocol.serverUri(address).resolve("/secret?media=1&leave=1");
         this.room = room;
         this.key = key;
         this.host = host;
@@ -288,6 +288,10 @@ final class SecretSession implements AutoCloseable {
             synchronized (SecretSession.this) {
                 if (state == State.CLOSED) { ws.abort(); return; }
                 socket = ws;
+                writes = ws.sendText((host ? "host." : "guest.") + room, true).thenAccept(ignored -> {});
+                writes.whenComplete((ignored, error) -> {
+                    if (error != null) finish(UNAVAILABLE);
+                });
                 ws.request(1);
             }
         }

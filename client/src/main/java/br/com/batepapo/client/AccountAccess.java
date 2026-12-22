@@ -21,6 +21,8 @@ final class AccountAccess implements AutoCloseable {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
+    private CompletableFuture<Void> pendingLogouts = CompletableFuture.completedFuture(null);
+
     record Session(String username, String token) {
         @Override public String toString() { return "Wavecove session"; }
     }
@@ -72,10 +74,34 @@ final class AccountAccess implements AutoCloseable {
         });
     }
 
-    void logout(String address, String token) {
-        var request = HttpRequest.newBuilder(endpoint(address, "logout")).timeout(Duration.ofSeconds(10))
+    synchronized CompletableFuture<Boolean> logout(String address, String token) {
+        var request = HttpRequest.newBuilder(endpoint(address, "logout")).timeout(Duration.ofSeconds(3))
                 .header("Authorization", "Bearer " + token).POST(HttpRequest.BodyPublishers.noBody()).build();
-        http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+        // Keep a bounded logout alive if the last window closes, without blocking JavaFX.
+        var result = CompletableFuture.supplyAsync(() -> revoke(request),
+                task -> Thread.ofPlatform().name("wavecove-logout").daemon(false).start(task));
+        pendingLogouts = CompletableFuture.allOf(pendingLogouts, result);
+        return result;
+    }
+
+    private boolean revoke(HttpRequest request) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                if (attempt > 0) Thread.sleep(350);
+                var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                try (var ignored = response.body()) {
+                    int status = response.statusCode();
+                    if (status == 204) return true;
+                    if (status != 408 && status < 500) return false;
+                }
+            } catch (IOException ignored) {
+                // Repeating logout for this exact session is idempotent.
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
     }
 
     private static URI endpoint(String address, String action) {
@@ -86,5 +112,7 @@ final class AccountAccess implements AutoCloseable {
         } catch (URISyntaxException ex) { throw new IllegalArgumentException("Endereço do servidor inválido."); }
     }
 
-    @Override public void close() { http.shutdown(); }
+    @Override public synchronized void close() {
+        pendingLogouts.whenComplete((unused, failure) -> http.shutdown());
+    }
 }

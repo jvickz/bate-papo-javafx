@@ -974,6 +974,9 @@ class ChatAppTest {
                 fx(() -> {
                     assertTrue(first.isEmpty());
                     var dialog = screenPicker();
+                    var warning = (Label) dialog.lookup("#screenAudience");
+                    assertTrue(warning.isVisible() && warning.getText().contains("inclusive quem entrar depois"));
+                    assertTrue(warning.getText().contains("monitor inteiro"));
                     ((ComboBox<?>) dialog.lookup(".combo-box")).getSelectionModel().select(1);
                     ((Button) dialog.lookupButton(ButtonType.OK)).fire();
                     return null;
@@ -986,6 +989,8 @@ class ChatAppTest {
                     return null;
                 });
                 awaitFx(() -> b.getScene().lookup("#watchScreen-Alice") != null);
+                awaitFx(() -> a.getScene().lookup("#channelShareStatus") instanceof Label shared
+                        && shared.isVisible() && shared.getText().contains("Beto entrou na chamada"));
                 fx(() -> {
                     ((Button) b.getScene().lookup("#watchScreen-Alice")).fire();
                     assertNotNull(second.getFirst().viewer);
@@ -1009,6 +1014,7 @@ class ChatAppTest {
                     return null;
                 });
                 awaitFx(() -> first.size() == 2 && second.size() == 2 && third.size() == 2);
+                awaitFx(() -> ((Label) a.getScene().lookup("#channelShareStatus")).getText().contains("Coral entrou na chamada"));
                 fx(() -> {
                     assertTrue(first.stream().allMatch(peer -> peer.muted));
                     assertFalse(third.stream().anyMatch(peer -> peer.muted));
@@ -1027,6 +1033,8 @@ class ChatAppTest {
                     var sharing = (Button) a.getScene().lookup("#channelShareScreen");
                     assertEquals("Parar compartilhamento", sharing.getText());
                     sharing.fire();
+                    assertFalse(a.getScene().lookup("#channelShareStatus").isVisible());
+                    assertEquals("", ((Label) a.getScene().lookup("#channelShareStatus")).getText());
                     assertNull(a.getScene().lookup("#localScreenImage"));
                     ((Button) a.getScene().lookup("#channelCallAction")).fire();
                     assertEquals("Chamada de voz do canal", ((Label) a.getScene().lookup("#channelCallStatus")).getText());
@@ -1094,6 +1102,9 @@ class ChatAppTest {
             fx(() -> { ((Button) panel.lookup("#screenShare")).fire(); return null; });
             fx(() -> {
                 var dialog = screenPicker();
+                var warning = (Label) dialog.lookup("#screenAudience");
+                assertTrue(warning.isVisible() && warning.getText().contains("A outra pessoa poderá ver o monitor inteiro."));
+                assertFalse(warning.getText().contains("quem entrar"));
                 var audio = (CheckBox) dialog.lookup("#screenIncludeAudio");
                 assertEquals("Incluir áudio do computador", audio.getText());
                 assertFalse(audio.isSelected());
@@ -1657,6 +1668,28 @@ class ChatAppTest {
             Thread.sleep(30);
         } while (System.nanoTime() < deadline);
         assertTrue(fx(condition));
+    }
+
+    @Test void logoutClearsTheLocalAccountImmediatelyAndWarnsWhenOffline() throws Exception {
+        ChatApp app;
+        Stage stage;
+        try (var host = ChatServer.localAccounts(temporary.resolve("logout.db"), 0).start()) {
+            app = new ChatApp("ws://localhost:" + host.port());
+            stage = loginForVoice(app, "TesteSaida");
+        }
+        try {
+            fx(() -> {
+                var scene = stage.getScene();
+                ((Button) scene.lookup("#signOut")).fire();
+                assertNull(scene.lookup("#composer"));
+                assertFalse(scene.lookup("#join").isDisabled());
+                assertTrue(((TextField) scene.lookup("#username")).getText().isEmpty());
+                assertTrue(((PasswordField) scene.lookup("#password")).getText().isEmpty());
+                return null;
+            });
+            awaitFx(() -> ((Label) stage.getScene().lookup("#authError")).getText()
+                    .contains("O servidor não confirmou o encerramento da sessão."));
+        } finally { fx(() -> { app.stop(); stage.close(); return null; }); }
     }
 
     @Test void explicitLoginAfterFatalErrorDoesNotRestorePreviousChannelDraftOrHistory() throws Exception {

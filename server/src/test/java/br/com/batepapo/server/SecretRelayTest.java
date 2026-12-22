@@ -117,9 +117,43 @@ class SecretRelayTest {
         assertFalse(large.admit(32, 500_000_000));
     }
 
+    @Test void joinsAtFixedAddressWithNoRoomInTheRequestAndWorksWithOlderClients() throws Exception {
+        for (boolean legacyGuest : new boolean[]{false, true}) {
+            var host = connectPath("/secret?media=1&leave=1");
+            host.socket.sendText("host." + ROOM, true).join();
+            assertEquals("WAIT", host.next());
+            var guest = legacyGuest ? connect(ROOM, "guest?media=1&leave=1") : connectPath("/secret?media=1&leave=1");
+            if (!legacyGuest) guest.socket.sendText("guest." + ROOM, true).join();
+            assertEquals("READY.MEDIA", host.next());
+            assertEquals("READY.MEDIA", guest.next());
+            guest.socket.sendText("LEAVE", true).join();
+            assertEquals("LEFT", host.next());
+            assertEquals(1008, host.closeCode());
+            assertEquals(1008, guest.closeCode());
+        }
+    }
+
+    @Test void unusedOrIncompleteJoinDoesNotReserveTheRoom() throws Exception {
+        var pending = connectPath("/secret");
+        pending.socket.sendClose(WebSocket.NORMAL_CLOSURE, "").join();
+        var incomplete = connectPath("/secret");
+        incomplete.socket.sendText("guest.", true).join();
+        assertEquals(1008, incomplete.closeCode());
+        var oldHost = connect(ROOM, "host");
+        assertEquals("WAIT", oldHost.next());
+        var guest = connectPath("/secret");
+        guest.socket.sendText("guest." + ROOM, true).join();
+        assertEquals("READY", guest.next());
+        assertEquals("READY", oldHost.next());
+    }
+
     private Peer connect(String room, String slot) {
+        return connectPath("/secret/" + room + "/" + slot);
+    }
+
+    private Peer connectPath(String path) {
         var peer = new Peer();
-        URI endpoint = URI.create("ws://localhost:" + server.port() + "/secret/" + room + "/" + slot);
+        URI endpoint = URI.create("ws://localhost:" + server.port() + path);
         peer.socket = client.newWebSocketBuilder().buildAsync(endpoint, peer).join();
         sockets.add(peer.socket);
         return peer;

@@ -178,6 +178,16 @@ ul, ol { padding: 0; list-style: none; }
 .conference-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .conference-actions button { color: #d6eddc; border-color: #527967; border-radius: 4px; background: #19382e; }
 .conference-controls p { flex-basis: 100%; color: #c1d4c9; font-size: .82rem; }
+.conference-controls .conference-audience { color: #ffdda3; font-weight: 600; overflow-wrap: anywhere; }
+.conference-actions .conference-stop { color: #fff2e4; background: #603733; border-color: #e6957c; }
+.conference-confirm {
+  width: min(28rem, 92vw); padding: 20px; border: 1px solid #527967; border-radius: 8px;
+  color: var(--text); background: var(--panel);
+}
+.conference-confirm::backdrop { background: #071313bb; }
+.conference-confirm h2 { font-size: 1.15rem; }
+.conference-confirm p { margin: 12px 0 18px; }
+.conference-confirm div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #group-status, .rail-room { margin: 0 12px 10px; }
 .group-navigation button:focus-visible, .group-navigation summary:focus-visible { outline: 2px solid var(--accent); }
 .rail-section summary { display: flex; align-items: center; gap: 7px; list-style: none; }

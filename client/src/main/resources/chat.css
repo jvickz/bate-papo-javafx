@@ -600,6 +600,9 @@
 #channelCallAction { -fx-background-color: #a9e7aa; -fx-text-fill: #132e26; -fx-border-color: #b3e8b1; }
 #channelCallAction:joined { -fx-background-color: #3d292b; -fx-text-fill: #f5c7bf; -fx-border-color: #905255; }
 #channelCallAction:focused { -fx-border-color: white; }
+#channelShareStatus { -fx-text-fill: #ffdda3; -fx-font-weight: bold; }
+#channelShareScreen:sharing { -fx-background-color: #603733; -fx-text-fill: #fff2e4; -fx-border-color: #e6957c; }
+#channelShareScreen:sharing:focused { -fx-border-color: white; }
 
 .voice-scroll, .voice-scroll > .viewport {
     -fx-padding: 0;

@@ -332,12 +332,16 @@
       try {
         s.module = await import("./secret-engine.js");
         if (active !== s) return;
-        const endpoint = new URL("/secret/" + s.room + (host ? "/host" : "/guest"), location.origin);
+        const endpoint = new URL("/secret", location.origin);
         endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
         endpoint.searchParams.set("media", "1");
         endpoint.searchParams.set("leave", "1");
         const ws = new WebSocket(endpoint);
         s.socket = ws;
+        ws.addEventListener("open", () => {
+          if (active !== s || ws.readyState !== WebSocket.OPEN) return;
+          ws.send((host ? "host." : "guest.") + s.room);
+        }, {once: true});
         // READY may trigger asynchronous WASM initialization. Process following records in wire order.
         let sequence = Promise.resolve();
         let queued = 0;

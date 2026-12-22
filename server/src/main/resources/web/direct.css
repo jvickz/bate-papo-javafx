@@ -82,6 +82,8 @@
 .dm-dialog .dm-once { vertical-align: middle; }
 .dm-selected-image span { font-size: .82rem; overflow-wrap: anywhere; }
 .dm-image-viewer { width: fit-content; max-width: calc(100% - 24px); max-height: calc(100dvh - 24px); margin: auto; padding: 12px; border: 1px solid #46515d; border-radius: 10px; color: #edf0f2; background: #10161e; }
+.dm-once-warning { max-width: 37ch; margin: 12px 0; line-height: 1.5; }
+.dm-once-confirm { width: 100%; min-height: 42px; }
 .dm-image-viewer::backdrop { background: #060b12ec; }
 .dm-image-viewer > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .dm-image-viewer img { display: block; max-width: min(960px, 100%); max-height: 74dvh; margin: 10px auto 0; object-fit: contain; }

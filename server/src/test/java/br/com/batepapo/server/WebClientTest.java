@@ -19,6 +19,12 @@ class WebClientTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, page.statusCode());
             assertTrue(page.body().contains("Wavecove"));
+            assertTrue(page.headers().firstValue("Strict-Transport-Security").isEmpty());
+            for (String path : List.of("/", "/health", "/room.js", "/direct/threads")) {
+                var secured = http.send(HttpRequest.newBuilder(origin.resolve(path))
+                                .header("X-Forwarded-Proto", "https").build(), HttpResponse.BodyHandlers.discarding());
+                assertEquals("max-age=2592000", secured.headers().firstValue("Strict-Transport-Security").orElseThrow(), path);
+            }
             assertTrue(page.headers().firstValue("Content-Type").orElseThrow().contains("text/html"));
             assertTrue(page.headers().firstValue("Content-Security-Policy").orElseThrow().contains("frame-ancestors 'none'"));
             for (String asset : List.of("styles.css", "app.js", "direct.css", "direct.js", "waterfall.png",

@@ -16,6 +16,7 @@
 
   let registering = false;
   let loginRequest = null;
+  let authVersion = 0;
   let session = null;
   let photos = null;
   let socket = null;
@@ -189,16 +190,28 @@
       (registering ? "Criar conta" : "Entrar");
   }
 
-  function revoke(token) {
-    return fetch("/accounts/logout", {
-      method: "POST", headers: {Authorization: "Bearer " + token},
-      credentials: "omit", redirect: "error", keepalive: true
-    }).catch(() => {});
+  async function revoke(token) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 350));
+      try {
+        const response = await fetch("/accounts/logout", {
+          method: "POST", headers: {Authorization: "Bearer " + token},
+          credentials: "omit", redirect: "error", cache: "no-store", keepalive: true,
+          signal: AbortSignal.timeout(3000)
+        });
+        if (response.status === 204) return true;
+        if (response.status !== 408 && response.status < 500) return false;
+      } catch {
+        // Logout affects only the original session, even after a new sign-in.
+      }
+    }
+    return false;
   }
 
   async function authenticate(event) {
     event.preventDefault();
     if (loginRequest || session || !secure) return;
+    authVersion++;
     const name = username.value.trim();
     const length = Array.from(password.value).length;
     if (!namePattern.test(name) || !password.value.trim() || length < 12 || length > 128) {
@@ -302,7 +315,8 @@
     el("chat-notice").textContent = reason;
   }
 
-  function resetAccount(feedback = "") {
+  function resetAccount(feedback = "", explicit = false) {
+    const version = ++authVersion;
     if (loginRequest) loginRequest.abort();
     loginRequest = null;
     const old = session;
@@ -312,7 +326,11 @@
     window.WavecoveRoom?.close();
     window.WavecoveDirect?.close();
     disconnect("");
-    if (old) revoke(old.token);
+    if (old) revoke(old.token).then(confirmed => {
+      if (explicit && !confirmed && version === authVersion && !el("auth-error").textContent) {
+        el("auth-error").textContent = "Você saiu deste dispositivo. O servidor não confirmou o encerramento da sessão.";
+      }
+    });
     resume = null;
     history.clear();
     drafts.clear();
@@ -333,7 +351,7 @@
     el("chat-view").hidden = true;
     el("auth-view").hidden = false;
     document.body.classList.remove("in-chat");
-    password.value = "";
+    username.value = password.value = "";
     showPassword(false);
     busyAuth(false);
     setMode(false);
@@ -609,7 +627,7 @@
     });
   }
   el("password-toggle").addEventListener("click", () => showPassword(password.type === "password"));
-  el("logout-button").addEventListener("click", () => resetAccount());
+  el("logout-button").addEventListener("click", () => resetAccount("", true));
   function openDirect(event) {
     const owner = session;
     if (!owner) return;

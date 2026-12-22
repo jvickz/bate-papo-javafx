@@ -143,6 +143,7 @@ final class VoicePanel extends VBox {
 
     private void chooseDisplay(VoiceController.ScreenChoice choice) {
         chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar tela com " + choice.peer(),
+                "A outra pessoa poderá ver o monitor inteiro.",
                 choice.screens(), choice.supportsAudio(), (screen, audio) -> {
                     chooser = null;
                     controller.confirmScreen(choice, screen, audio);

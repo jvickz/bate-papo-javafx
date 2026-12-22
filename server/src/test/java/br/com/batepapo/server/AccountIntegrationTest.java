@@ -93,6 +93,8 @@ class AccountIntegrationTest {
                     .POST(HttpRequest.BodyPublishers.noBody()).build();
             assertEquals(204, http.send(logout, HttpResponse.BodyHandlers.discarding()).statusCode());
             assertTrue(first.closed.await(3, TimeUnit.SECONDS));
+            // Retrying after a lost response acknowledges the already revoked session.
+            assertEquals(204, http.send(logout, HttpResponse.BodyHandlers.discarding()).statusCode());
             retry.login("Marina", marina, resume);
             assertEquals("auth", retry.next("error").id());
             token(request("login", "Marina", PASSWORD), 200);

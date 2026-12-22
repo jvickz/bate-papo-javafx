@@ -50,7 +50,7 @@
             <div class="dm-image-tools">
               <button type="button" class="dm-attach">Anexar imagem</button>
               <input type="file" class="dm-file" accept="image/png,image/jpeg" hidden>
-              <label class="dm-once-label" hidden><input type="checkbox" class="dm-once"> Visualização única</label>
+              <label class="dm-once-label" title="A foto fica guardada até a primeira abertura. Ainda é possível capturar a tela." hidden><input type="checkbox" class="dm-once"> Visualização única</label>
             </div>
             <div class="dm-selected-image" hidden>
               <span></span><button type="button" class="dm-remove-image">Remover</button>
@@ -327,7 +327,24 @@
         if (viewer === modal) viewer = null;
       }, {once: true});
       dialog.append(modal);
-      modal.showModal();
+      if (image.viewOnce) {
+        done.textContent = "Cancelar";
+        status.classList.add("dm-once-warning");
+        status.textContent = "Só dá para abrir esta foto uma vez. Se a conexão cair depois de confirmar, você pode perder a foto antes de vê-la.";
+        const confirm = node("button", "Confirmar abertura", "dm-once-confirm");
+        confirm.type = "button";
+        modal.append(confirm);
+        const accepted = new Promise(resolve => {
+          confirm.addEventListener("click", () => resolve(true), {once: true});
+          modal.addEventListener("close", () => resolve(false), {once: true});
+        });
+        modal.showModal();
+        if (!await accepted || !active(version) || !modal.open) return;
+        confirm.remove();
+        done.textContent = "Fechar imagem";
+        done.focus();
+        status.textContent = "Abrindo imagem…";
+      } else modal.showModal();
       try {
         const response = await request(path("images", id), image.viewOnce ? {} : null);
         if (image.viewOnce) recordOpened(id);

@@ -652,6 +652,7 @@ public final class ChatApp extends Application {
         try {
             Protocol.serverUri(serverAddress);
             var request = accounts.authenticate(serverAddress, name, secret, registering);
+            long current = ++epoch;
             pendingAccount = request;
             error.setText("");
             password.clear();
@@ -670,7 +671,6 @@ public final class ChatApp extends Application {
                 session = result;
                 myName = result.username();
                 identity.setText("@" + myName);
-                long current = ++epoch;
                 connection = new ChatConnection(e -> Platform.runLater(() -> { if (current == epoch) onEvent(e); }),
                         s -> Platform.runLater(() -> { if (current == epoch) onState(s); }));
                 try {
@@ -712,8 +712,17 @@ public final class ChatApp extends Application {
             pendingAccount = null;
         }
         if (session != null) {
-            accounts.logout(serverAddress, session.token());
+            var previous = session;
             session = null;
+            long signOut = epoch;
+            var revoked = accounts.logout(serverAddress, previous.token());
+            if (inRoom && !stopped) revoked.whenComplete((confirmed, failure) -> {
+                if (!Boolean.TRUE.equals(confirmed)) Platform.runLater(() -> {
+                    if (!stopped && epoch == signOut && session == null && error.getText().isBlank()) {
+                        error.setText("Você saiu deste dispositivo. O servidor não confirmou o encerramento da sessão.");
+                    }
+                });
+            });
         }
     }
 

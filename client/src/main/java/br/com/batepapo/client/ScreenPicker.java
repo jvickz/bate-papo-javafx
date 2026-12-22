@@ -10,7 +10,7 @@ import java.util.function.BiConsumer;
 final class ScreenPicker {
     private ScreenPicker() {}
 
-    static ChoiceDialog<VoiceEngine.Screen> create(Window owner, String title, List<VoiceEngine.Screen> screens,
+    static ChoiceDialog<VoiceEngine.Screen> create(Window owner, String title, String audience, List<VoiceEngine.Screen> screens,
                                                   boolean supportsAudio, BiConsumer<VoiceEngine.Screen, Boolean> confirmed) {
         var dialog = new ChoiceDialog<>(screens.getFirst(), screens);
         dialog.initOwner(owner);
@@ -19,17 +19,23 @@ final class ScreenPicker {
         dialog.setContentText("Monitor");
         var pane = dialog.getDialogPane();
         pane.setId("screenPicker");
-        pane.setAccessibleText("Selecione o monitor que ficará visível durante a chamada.");
+        var warning = new Label(audience + " Oculte notificações e janelas privadas.");
+        warning.setId("screenAudience");
+        warning.setWrapText(true);
+        warning.setPrefWidth(390);
+        pane.setAccessibleText(warning.getText());
         pane.getStylesheets().addAll(owner.getScene().getStylesheets());
         pane.getStyleClass().add("screen-picker");
+        var content = new VBox(10, warning, pane.getContent());
         var includeAudio = new CheckBox("Incluir áudio do computador");
         if (supportsAudio) {
             includeAudio.setId("screenIncludeAudio");
             includeAudio.setTextFill(Color.web("#e2f3f4"));
             var explanation = new Label("Inclui os sons reproduzidos por outros aplicativos.");
             explanation.setWrapText(true);
-            pane.setContent(new VBox(8, pane.getContent(), new VBox(3, includeAudio, explanation)));
+            content.getChildren().add(new VBox(3, includeAudio, explanation));
         }
+        pane.setContent(content);
         ((Button) pane.lookupButton(ButtonType.OK)).setText("Compartilhar");
         ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Cancelar");
         dialog.setOnHidden(e -> confirmed.accept(dialog.getResult(), includeAudio.isSelected()));

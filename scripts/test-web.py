@@ -283,6 +283,13 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
         visible_drawer(page, "#channel-drawer")
         page.locator("#channels").get_by_role("button", name=label, exact=True).click()
 
+    def share_screen(page):
+        page.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Compartilhar tela na chamada do grupo")
+        expect(dialog).to_contain_text("inclusive quem entrar depois")
+        dialog.get_by_role("button", name="Escolher tela", exact=True).click()
+        expect(page.locator(".conference-audience")).to_be_visible()
+
     def video_received(page, owner):
         selector = f'.conference-screens figure[data-owner="{owner}"] video'
         expect(page.locator(selector)).to_be_visible()
@@ -336,20 +343,27 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             }""")
         a.get_by_role("button", name="Entrar na chamada", exact=True).click()
         a.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        a.locator(".conference-confirm").get_by_role("button", name="Cancelar", exact=True).click()
+        assert a.evaluate("!window.testDisplayTrack")
+        share_screen(a)
         video_received(a, "Marina")
         expect(a.locator(".conference-people li")).to_have_count(1)
         for page in (b, c):
             expect(page.locator(".conference-people li")).to_have_count(0)
             page.get_by_role("button", name="Entrar na chamada", exact=True).click()
             video_received(page, "Marina")
-        b.get_by_role("button", name="Compartilhar tela", exact=True).click()
+            name = "Caio" if page == b else "Lara"
+            expect(a.locator(".conference-audience")).to_contain_text(f"@{name} entrou na chamada")
+            expect(page.locator(".conference-audience")).to_have_count(0)
+        share_screen(b)
         for page in (a, c):
             video_received(page, "Caio")
         b.get_by_role("button", name="Parar compartilhamento", exact=True).click()
+        expect(b.locator(".conference-audience")).to_have_count(0)
         assert b.evaluate("testDisplayTrack.readyState === 'ended'")
         for page in (a, c):
             expect(page.get_by_label("Tela de @Caio")).to_have_count(0)
-        b.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        share_screen(b)
         video_received(c, "Caio")
         b.evaluate("() => { testDisplayTrack.stop(); testDisplayTrack.dispatchEvent(new Event('ended')); }")
         expect(c.get_by_label("Tela de @Caio")).to_have_count(0)
@@ -361,7 +375,7 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
             expect(page.locator(".conference-screens figure")).to_have_count(0)
             no_horizontal_overflow(page)
             capture(page, screenshots, "web-chamada.png" if page == a else "web-chamada-mobile.png")
-        a.get_by_role("button", name="Compartilhar tela", exact=True).click()
+        share_screen(a)
         video_received(c, "Marina")
         for page in (b, c):
             page.get_by_role("button", name="Sair da chamada", exact=True).click()
@@ -383,6 +397,60 @@ def check_collective_screen(browser, url, a, b, errors, screenshots):
         select_channel(b, "# trilhas")
         expect(a.locator("#text-compose")).to_be_visible()
         expect(a.get_by_role("button", name="Entrar na chamada", exact=True)).to_have_count(0)
+
+
+def check_logout(browser, url):
+    """Local sign-out is immediate. Delayed failures must not affect the next account."""
+    page = browser.new_page()
+    count = 0
+    delayed = []
+
+    def logout(route):
+        nonlocal count
+        count += 1
+        if count in (1, 3, 5):
+            route.abort("connectionfailed")
+        elif count == 4:
+            route.fulfill(status=503)
+        elif count == 6:
+            delayed.append(route)
+        else:
+            route.continue_()
+
+    try:
+        page.route("**/accounts/logout", logout)
+        page.goto(url)
+        password = secrets.token_urlsafe(25)
+        account(page, "SaidaUm", password, register=True)
+        with page.expect_response("**/accounts/logout") as confirmation:
+            page.locator("#logout-button").click()
+        assert confirmation.value.status == 204 and count == 2
+        expect(page.locator("#auth-error")).to_be_empty()
+
+        account(page, "SaidaDois", password, register=True)
+        page.locator("#logout-button").click()
+        expect(page.locator("#auth-submit")).to_be_enabled()
+        expect(page.locator("#auth-username")).to_have_value("")
+        expect(page.locator("#auth-password")).to_have_value("")
+        expect(page.locator("#chat-view")).to_be_hidden()
+        expect(page.locator("#auth-error")).to_contain_text("O servidor não confirmou o encerramento da sessão.")
+        assert count == 4
+
+        account(page, "SaidaTres", password, register=True)
+        with page.expect_request(lambda request: urlsplit(request.url).path == "/accounts/logout" and count == 5):
+            page.locator("#logout-button").click()
+        account(page, "SaidaQuatro", password, register=True)
+        assert count == 6 and len(delayed) == 1
+        with page.expect_response("**/accounts/logout"):
+            delayed.pop().fulfill(status=503)
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expect(page.locator("#auth-error")).to_be_empty()
+        expect(page.locator("#self-name")).to_have_text("@SaidaQuatro")
+        with page.expect_response("**/accounts/logout") as last:
+            page.locator("#logout-button").click()
+        assert last.value.status == 204 and count == 7
+    finally:
+        page.close()
 
 
 def exercise(browser, url, screenshots):
@@ -586,6 +654,13 @@ def exercise(browser, url, screenshots):
         expect(b.locator(".dm-history").get_by_text(private, exact=True)).to_be_visible()
         for name in ("Ver imagem", "Ver imagem", "Abrir imagem uma vez"):
             b.get_by_role("button", name=name, exact=True).click()
+            if name == "Abrir imagem uma vez":
+                expect(b.locator(".dm-once-warning")).to_contain_text("Se a conexão cair")
+                expect(b.locator(".dm-image-viewer img")).to_have_count(0)
+                b.locator(".dm-image-viewer").get_by_role("button", name="Cancelar").click()
+                expect(b.locator(".dm-image-viewer")).to_have_count(0)
+                b.get_by_role("button", name=name, exact=True).click()
+                b.get_by_role("button", name="Confirmar abertura", exact=True).click()
             b.wait_for_function("() => document.querySelector('.dm-image-viewer img')?.naturalWidth === 1")
             b.get_by_role("button", name="Fechar imagem").click()
         expect(b.locator(".dm-history").get_by_text("Imagem já visualizada", exact=True)).to_be_visible()
@@ -641,6 +716,7 @@ def main():
         browser = launch_browser(engine.chromium, options.browser_executable)
         try:
             exercise(browser, url, options.screenshots)
+            check_logout(browser, url)
             if options.desktop_jar:
                 from room_interop import exercise_interop
                 exercise_interop(browser, url, options.desktop_jar, java_launcher())

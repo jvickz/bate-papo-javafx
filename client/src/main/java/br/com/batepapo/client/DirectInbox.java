@@ -244,6 +244,7 @@ final class DirectInbox implements AutoCloseable {
         imageOptions.setAlignment(Pos.CENTER_LEFT);
         imageOptions.managedProperty().bind(imageOptions.visibleProperty());
         viewOnce.setMinWidth(Region.USE_PREF_SIZE);
+        viewOnce.setTooltip(new Tooltip("A foto fica guardada até a primeira abertura. Ainda é possível capturar a tela."));
         viewOnce.setOnAction(e -> {
             String key = key(peer);
             var current = images.get(key);
@@ -671,14 +672,34 @@ final class DirectInbox implements AutoCloseable {
         dialog.setTitle(once ? "Imagem de visualização única" : "Imagem");
         var pane = dialog.getDialogPane();
         pane.getStylesheets().addAll(stage.getScene().getStylesheets());
-        pane.getButtonTypes().add(new ButtonType("Fechar", ButtonBar.ButtonData.CANCEL_CLOSE));
+        var cancel = new ButtonType(once ? "Cancelar" : "Fechar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().add(cancel);
         var status = wrapped("Abrindo imagem…", "muted");
-        pane.setContent(status);
+        if (once) {
+            var prompt = wrapped("Só dá para abrir esta foto uma vez. Se a conexão cair depois de confirmar, você pode perder a foto antes de vê-la.", "message-text");
+            prompt.setPrefWidth(352);
+            var open = new Button("Confirmar abertura");
+            open.setId("confirmViewOnce");
+            open.setOnAction(e -> {
+                if (open.isDisabled() || closed || !dialog.isShowing()) return;
+                open.setDisable(true);
+                ((Button) pane.lookupButton(cancel)).setText("Fechar");
+                pane.setContent(status);
+                loadImage(message, dialog, status);
+            });
+            pane.setContent(new VBox(14, prompt, open));
+        } else pane.setContent(status);
         dialog.setOnHidden(e -> {
             pane.setContent(null);
             imageViewer = null;
         });
         dialog.show();
+        if (!once) loadImage(message, dialog, status);
+    }
+
+    private void loadImage(DirectChat.Message message, Dialog<Void> dialog, Label status) {
+        var pane = dialog.getDialogPane();
+        boolean once = message.image().viewOnce();
         access.image(message).whenComplete((bytes, failure) -> Platform.runLater(() -> {
             if (closed) return;
             var error = failure == null ? null : cause(failure);
@@ -696,6 +717,7 @@ final class DirectInbox implements AutoCloseable {
             preview.setFitWidth(Math.min(640, stage.getWidth() - 65));
             preview.setFitHeight(Math.min(480, stage.getHeight() - 100));
             pane.setContent(preview);
+            dialog.getDialogPane().getScene().getWindow().sizeToScene();
         }));
     }
 

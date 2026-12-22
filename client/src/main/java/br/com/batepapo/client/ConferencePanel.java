@@ -32,6 +32,8 @@ final class ConferencePanel extends VBox {
     private final Button mute = new Button("Silenciar");
     private final Button share = new Button("Compartilhar tela");
     private final Label status = new Label();
+    private final Label audience = new Label();
+    private List<String> arrivals = List.of();
     private final FlowPane tiles = new FlowPane(8, 6);
     private List<String> displayedNames = List.of();
     private boolean compactTiles;
@@ -78,13 +80,16 @@ final class ConferencePanel extends VBox {
         share.setOnAction(e -> { if (screen != null) stopSharing(); else chooseScreen(); });
         status.setId("channelCallStatus");
         status.setWrapText(true);
+        audience.setId("channelShareStatus");
+        audience.setWrapText(true);
+        audience.managedProperty().bind(audience.visibleProperty());
         tiles.setId("callTiles");
         tiles.setAccessibleText("Pessoas nesta chamada");
         var actions = new FlowPane(7, 6, action, mute, share);
         actions.getStyleClass().add("conference-actions");
         preview.setVisible(false);
         localPreview.setVisible(false);
-        getChildren().addAll(status, tiles, viewers, preview, localPreview, actions);
+        getChildren().addAll(status, audience, actions, tiles, viewers, preview, localPreview);
         for (var node : List.of(this, mute, share, viewers, preview, localPreview, tiles)) node.managedProperty().bind(node.visibleProperty());
         render();
     }
@@ -152,7 +157,11 @@ final class ConferencePanel extends VBox {
         if (!Objects.equals(channel, event.channel())) return;
         if ("confroster".equals(event.type())) {
             if (seat == null) return;
-            roster = event.users() == null ? List.of() : List.copyOf(event.users());
+            var next = event.users() == null ? List.<String>of() : List.copyOf(event.users());
+            if ((screen != null || choosing) && !roster.equals(next)) {
+                arrivals = next.stream().filter(name -> !name.equalsIgnoreCase(username) && !roster.contains(name)).toList();
+            }
+            roster = next;
         } else if (seat != null) {
             try {
                 switch (event.type()) {
@@ -255,7 +264,8 @@ final class ConferencePanel extends VBox {
                     render();
                     return;
                 }
-                chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar com quem estiver na chamada",
+                chooser = ScreenPicker.create(getScene().getWindow(), "Compartilhar tela na chamada do grupo",
+                        "Todos na chamada, inclusive quem entrar depois, poderão ver o monitor inteiro.",
                         screens, supportsAudio, (selected, audio) -> {
                             if (attempt != choiceVersion) return;
                             chooser = null;
@@ -317,6 +327,7 @@ final class ConferencePanel extends VBox {
     private void stopSharing() {
         ++choiceVersion;
         choosing = false;
+        arrivals = List.of();
         if (chooser != null) { chooser.close(); chooser = null; }
         if (source != null) { source.close(); source = null; }
         if (localPlayback != null) { localPlayback.stop(); localPlayback = null; }
@@ -417,6 +428,16 @@ final class ConferencePanel extends VBox {
         share.setVisible(config != null);
         share.setDisable(choosing);
         share.setText(screen == null ? "Compartilhar tela" : "Parar compartilhamento");
+        share.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("sharing"), screen != null);
+        audience.setVisible(screen != null);
+        String message = screen == null ? "" : arrivals.isEmpty()
+                ? "Você está compartilhando o monitor com a chamada. Quem entrar também poderá vê-lo."
+                : String.join(", ", arrivals) + (arrivals.size() == 1
+                ? " entrou na chamada e pode ver sua tela." : " entraram na chamada e podem ver sua tela.");
+        if (!message.equals(audience.getText())) {
+            audience.setText(message);
+            audience.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.TEXT);
+        }
         action.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("joined"), config != null);
         String heading = config == null ? "Chamada de voz do canal" : roster.size() == 1
                 ? "1 pessoa na chamada" : roster.size() + " pessoas na chamada";
