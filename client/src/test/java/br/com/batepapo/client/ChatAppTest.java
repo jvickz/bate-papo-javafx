@@ -367,6 +367,8 @@ class ChatAppTest {
                 fx(() -> { snapshot(guest, "conversa-na-cachoeira"); return null; });
                 host.close();
                 awaitFx(() -> guest.getScene().lookup("#secretCreate") != null && feed.getItems().isEmpty());
+                assertEquals("A outra pessoa saiu. Sala encerrada.",
+                        fx(() -> ((Label) guest.getScene().lookup("#secretNotice")).getText()));
                 fx(() -> { ((Button) guest.getScene().lookup("#secretExit")).fire(); return null; });
                 assertNotNull(fx(() -> main.getScene().lookup("#join")));
             } finally { fx(() -> { app.stop(); main.close(); return null; }); }

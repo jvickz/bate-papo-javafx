@@ -1,4 +1,4 @@
-WAVECOVE 1.17.3 — CONEXÃO PELA INTERNET
+WAVECOVE 1.17.4 — CONEXÃO PELA INTERNET
 
 Em cada computador Windows x64, extraia Wavecove-Windows-x64.zip inteiro
 e clique duas vezes em Abrir Wavecove.cmd dentro da pasta extraída.

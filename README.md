@@ -14,7 +14,7 @@ A identidade visual do Wavecove é pixel art. Nos canais, o veleiro navega sob a
 
 Neste computador, clique duas vezes no atalho **Abrir Wavecove** na pasta do projeto. Dentro da pasta **Wavecove**, o arquivo **Abrir Wavecove.cmd** inicia o aplicativo com o Java que o acompanha. Você pode mover a pasta inteira e abri-lo de lá. Os pacotes para compartilhar ficam em `dist/<data-hora>/`.
 
-- `Wavecove-1.17.3.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
+- `Wavecove-1.17.4.msi` é o instalador opcional para Windows x64, gerado com a opção `-Installer`.
 - [Baixar Wavecove para Windows x64](https://github.com/jvickz/bate-papo-javafx/releases/latest/download/Wavecove-Windows-x64.zip). Extraia **toda** a pasta do ZIP e abra **Abrir Wavecove.cmd**.
 
 Java está incluído no pacote. O servidor roda separadamente. `localhost` funciona somente no mesmo computador.
@@ -39,7 +39,7 @@ Na tela de entrada, escolha **Sala anônima** para conversar sem criar conta. A 
 
 1. Escolha **Criar sala** e mantenha a sala aberta. No navegador, use **Copiar link** para convidar alguém pela web ou **Copiar código para o aplicativo** para enviar o código `WC1`. No Windows, **Copiar convite** fornece um código que também funciona no navegador.
 2. Compartilhe o convite por um canal de confiança. Quem tiver o link ou o código pode ocupar a segunda vaga. Quem receber um link deve abri-lo e clicar em **Entrar na sala**. Quem receber um código deve escolher **Sala anônima → Entrar com convite**, colá-lo e confirmar.
-3. Quando aparecer **2 de 2 na sala**, a conversa está pronta e as mensagens usam criptografia de ponta a ponta. **Encerrar sala**, fechar a janela da sala ou recarregar a página encerra a sessão. Para conversar de novo, crie outro convite.
+3. Quando aparecer **2 de 2 na sala**, a conversa está pronta e as mensagens usam criptografia de ponta a ponta. **Encerrar sala**, fechar a janela da sala ou recarregar a página encerra a sessão. Ao sair normalmente, o cliente avisa a outra pessoa antes de fechar a conexão. Se a rede cair, o aviso pode demorar. Para conversar de novo, crie outro convite.
 4. Com os dois clientes e o servidor atualizados, use o botão de anexo para enviar JPG ou PNG de até 5 MB e 8 megapixels, ou MP4 de até 15 MB. No navegador, reproduza o vídeo na sala. No Windows, salve o MP4 e abra-o no player.
 
 O link carrega a chave no trecho após `#`. O navegador retira esse trecho da barra de endereço ao abrir o convite. A chave fica nos dispositivos participantes. O servidor recebe o identificador da sala e encaminha mensagens e anexos criptografados. O histórico fica em memória durante a sessão. O servidor e a hospedagem podem observar IPs e horários de conexão, e cada participante pode guardar uma cópia do que recebeu.

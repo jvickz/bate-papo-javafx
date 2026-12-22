@@ -74,7 +74,7 @@ final class SecretSession implements AutoCloseable {
     }
 
     private SecretSession(String address, String room, byte[] key, boolean host, Listener listener) {
-        URI endpoint = Protocol.serverUri(address).resolve("/secret/" + room + (host ? "/host" : "/guest") + "?media=1");
+        URI endpoint = Protocol.serverUri(address).resolve("/secret/" + room + (host ? "/host" : "/guest") + "?media=1&leave=1");
         this.room = room;
         this.key = key;
         this.host = host;
@@ -192,6 +192,10 @@ final class SecretSession implements AutoCloseable {
     private synchronized void receive(String frame) {
         if (state == State.CLOSED) return;
         try {
+            if (frame.equals("LEFT")) {
+                finish("A outra pessoa saiu. Sala encerrada.");
+                return;
+            }
             if (host && state == State.CONNECTING && frame.equals("WAIT")) {
                 state = State.WAITING;
                 listener.waiting();
@@ -245,7 +249,10 @@ final class SecretSession implements AutoCloseable {
     private synchronized void finish(String reason) {
         if (state == State.CLOSED) return;
         state = State.CLOSED;
-        if (socket != null) socket.abort();
+        if (socket != null) {
+            if (reason == null) signalLeave(socket);
+            else socket.abort();
+        }
         socket = null;
         if (tunnel != null) tunnel.clear();
         tunnel = null;
@@ -258,6 +265,19 @@ final class SecretSession implements AutoCloseable {
         listener = null;
         if (transfer != null) transfer.completeExceptionally(new IOException("O envio do anexo foi interrompido."));
         if (reason != null) previous.ended(reason);
+    }
+
+    private void signalLeave(WebSocket target) {
+        // A TCP abort can go unnoticed by a proxy. Flush LEAVE after pending frames,
+        // without blocking JavaFX. Keep the last window's JVM alive only for that write.
+        var sent = writes.thenCompose(unused -> target.sendText("LEAVE", true))
+                .thenCompose(ws -> ws.sendClose(WebSocket.NORMAL_CLOSURE, ""))
+                .orTimeout(2, TimeUnit.SECONDS)
+                .exceptionally(error -> { target.abort(); return null; });
+        if (!sent.isDone()) Thread.ofPlatform().daemon(false).name("wavecove-room-exit").start(sent::join);
+        CompletableFuture.delayedExecutor(3, TimeUnit.SECONDS).execute(() -> {
+            if (!target.isInputClosed()) target.abort();
+        });
     }
 
     @Override public void close() { finish(null); }

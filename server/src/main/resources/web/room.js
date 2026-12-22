@@ -148,7 +148,7 @@
       if (!secure) get("notice").textContent = "Abra o site por HTTPS para usar a sala privada.";
     }
 
-    function cleanup() {
+    function cleanup(leaving = false) {
       const previous = active;
       active = null; // Invalidate network and asynchronous engine callbacks before closing.
       if (previous) {
@@ -159,6 +159,10 @@
         previous.engine?.close();
         previous.engine = null;
         const ws = previous.socket;
+        // A proxy may not report a transport disconnect for many seconds.
+        if (leaving && ws?.readyState === WebSocket.OPEN) {
+          try { ws.send("LEAVE"); } catch { /* Already disconnected. */ }
+        }
         if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
       }
       get("invite").value = get("manual-copy").value = get("file").value = editor.value = "";
@@ -169,9 +173,9 @@
       feed.replaceChildren();
     }
 
-    function end(s, reason) {
+    function end(s, reason, leaving = false) {
       if (s !== active) return;
-      cleanup();
+      cleanup(leaving);
       display("lobby", reason);
       get("create").focus();
     }
@@ -331,6 +335,7 @@
         const endpoint = new URL("/secret/" + s.room + (host ? "/host" : "/guest"), location.origin);
         endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
         endpoint.searchParams.set("media", "1");
+        endpoint.searchParams.set("leave", "1");
         const ws = new WebSocket(endpoint);
         s.socket = ws;
         // READY may trigger asynchronous WASM initialization. Process following records in wire order.
@@ -338,6 +343,10 @@
         let queued = 0;
         ws.addEventListener("message", ({data}) => {
           if (active !== s) return;
+          if (data === "LEFT") {
+            end(s, "A outra pessoa saiu. Sala encerrada.");
+            return;
+          }
           if (typeof data !== "string" || data.length > 16384 || ++queued > 48) {
             end(s, "A conexão enviou dados inválidos. Crie um novo convite.");
             return;
@@ -487,14 +496,14 @@
     document.addEventListener("visibilitychange", pause);
     const dismiss = () => {
       if (!dialog.isConnected) return;
-      cleanup();
+      cleanup(true);
       document.removeEventListener("visibilitychange", pause);
       dialog.remove();
       previousView.hidden = false;
       currentWindow = null;
       if (!document.hidden) launcher.focus();
     };
-    get("leave").addEventListener("click", () => { if (active) end(active, "Sala encerrada."); });
+    get("leave").addEventListener("click", () => { if (active) end(active, "Sala encerrada.", true); });
     get("close").addEventListener("click", dismiss);
     currentWindow = {close: dismiss, showJoin};
     previousView.hidden = true;

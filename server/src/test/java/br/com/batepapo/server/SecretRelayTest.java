@@ -48,6 +48,35 @@ class SecretRelayTest {
         assertEquals(1008, connect(ROOM, "guest").closeCode());
     }
 
+    @Test void explicitLeaveNotifiesTheOtherPeerBeforeTransportDisconnectAndExpiresTheInvite() throws Exception {
+        for (boolean hostLeaves : new boolean[]{false, true}) {
+            var host = connect(ROOM, "host?leave=1");
+            assertEquals("WAIT", host.next());
+            var guest = connect(ROOM, "guest?leave=1");
+            assertEquals("READY", host.next());
+            assertEquals("READY", guest.next());
+            var leaving = hostLeaves ? host : guest;
+            var remaining = hostLeaves ? guest : host;
+            // Leave the transport open to simulate a proxy that has not noticed a disconnect yet.
+            leaving.socket.sendText("LEAVE", true).join();
+            assertEquals("LEFT", remaining.frames.poll(2, TimeUnit.SECONDS));
+            assertEquals(1008, remaining.closeCode());
+            assertTrue(leaving.frames.isEmpty());
+            assertEquals(1008, connect(ROOM, "guest").closeCode());
+        }
+    }
+
+    @Test void legacyRecipientOnlyReceivesTheNormalClose() throws Exception {
+        var host = connect(ROOM, "host");
+        assertEquals("WAIT", host.next());
+        var guest = connect(ROOM, "guest?leave=1");
+        assertEquals("READY", host.next());
+        assertEquals("READY", guest.next());
+        guest.socket.sendText("LEAVE", true).join();
+        assertEquals(1008, host.closeCode());
+        assertTrue(host.frames.isEmpty());
+    }
+
     @Test void aParticipantCannotImpersonateRelayControlFrames() throws Exception {
         var host = connect(ROOM, "host");
         assertEquals("WAIT", host.next());

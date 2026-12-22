@@ -46,9 +46,10 @@ final class SecretRelay {
         }
     }
 
-    private record Member(String sessionId, SocketPeer socket, FrameBudget budget, boolean media) {
+    private record Member(String sessionId, SocketPeer socket, FrameBudget budget, boolean media, boolean leaveNotice) {
         Member(WsContext ctx) {
-            this(ctx.sessionId, new SocketPeer(ctx.session), new FrameBudget(System.nanoTime()), "1".equals(ctx.queryParam("media")));
+            this(ctx.sessionId, new SocketPeer(ctx.session), new FrameBudget(System.nanoTime()),
+                    "1".equals(ctx.queryParam("media")), "1".equals(ctx.queryParam("leave")));
         }
     }
 
@@ -107,6 +108,10 @@ final class SecretRelay {
         var pair = rooms.get(id);
         var sender = pair == null ? null : pair.find(ctx.sessionId);
         if (sender == null) return;
+        if ("LEAVE".equals(frame)) {
+            finish(id, sender);
+            return;
+        }
         long now = System.nanoTime();
         if (pair.guest == null || frame.length() > Protocol.MAX_BYTES ||
                 !sender.budget.admit(frame.length(), now) || !FRAME.matcher(frame).matches()) {
@@ -140,7 +145,16 @@ final class SecretRelay {
     }
 
     private void finish(String id) {
+        finish(id, null);
+    }
+
+    private void finish(String id, Member leaving) {
         var pair = rooms.remove(id);
+        // Drain the notice before closing. Older clients only understand DATA after pairing.
+        if (leaving != null && pair.guest != null) {
+            Member other = leaving == pair.host ? pair.guest : pair.host;
+            if (other.leaveNotice) other.socket.send("LEFT");
+        }
         pair.host.socket.close();
         if (pair.guest != null) pair.guest.socket.close();
     }
