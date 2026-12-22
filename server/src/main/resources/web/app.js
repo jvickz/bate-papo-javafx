@@ -168,7 +168,7 @@
     password.autocomplete = create ? "new-password" : "current-password";
     el("auth-submit-label").textContent = create ? "Criar conta" : "Entrar";
     el("auth-help").hidden = !create;
-    el("auth-error").textContent = secure ? "" : "Use uma conexão segura para entrar no Wavecove.";
+    el("auth-error").textContent = secure ? "" : "Use uma conexão segura para entrar no Wave Cove.";
     el("auth-submit").disabled = !secure;
   }
 
@@ -255,7 +255,7 @@
       password.value = "";
       showPassword(false);
       el("self-name").textContent = "@" + session.name;
-      el("self-name").title = "Seu ID do Wavecove";
+      el("self-name").title = "Seu ID do Wave Cove";
       el("self-initial").textContent = session.name[0].toUpperCase();
       el("auth-view").hidden = true;
       el("chat-view").hidden = false;

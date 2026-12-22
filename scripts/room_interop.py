@@ -22,7 +22,7 @@ VIDEO_MARKER = "dados privados do vídeo ".encode()
 def desktop_peer(java, jar, classes, origin, role, invite=None):
     proc = subprocess.Popen(
         [java, "-Dfile.encoding=UTF-8", "-cp", os.pathsep.join([str(classes), str(jar)]),
-         "br.com.batepapo.client.RoomDesktopPeer", origin, role],
+         "br.com.wavecove.client.RoomDesktopPeer", origin, role],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         encoding="utf-8", errors="replace"
     )
@@ -51,7 +51,7 @@ def desktop_peer(java, jar, classes, origin, role, invite=None):
 def exercise_interop(browser, origin, jar, java):
     jar = jar.resolve()
     if not jar.is_file():
-        raise FileNotFoundError("É necessário o JAR do Wavecove com as bibliotecas da distribuição.")
+        raise FileNotFoundError("É necessário o JAR do Wave Cove com as bibliotecas da distribuição.")
     source = Path(__file__).parent / "test-support" / "RoomDesktopPeer.java"
     javac = Path(java).with_name("javac.exe" if os.name == "nt" else "javac")
     with tempfile.TemporaryDirectory(prefix="wavecove-peer-") as tmp:

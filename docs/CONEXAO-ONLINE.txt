@@ -1,13 +1,13 @@
-WAVECOVE 1.17.6 — CONEXÃO PELA INTERNET
+WAVE COVE 1.17.7 — CONEXÃO PELA INTERNET
 
-Em cada computador Windows x64, extraia Wavecove-Windows-x64.zip inteiro
-e clique duas vezes em Abrir Wavecove.cmd dentro da pasta extraída.
+Em cada computador Windows x64, extraia Wave-Cove-Windows-x64.zip inteiro
+e clique duas vezes em Abrir Wave Cove.cmd dentro da pasta extraída.
 Java já está incluído.
 
 1. No primeiro acesso, selecione Criar conta, escolha um usuário e uma senha.
    Nos próximos acessos, use Entrar. O usuário fica reservado para a conta.
 
-2. Entrem no mesmo servidor. O endereço padrão é https://bate-papo-java.onrender.com. Cada pessoa usa sua própria conta.
+2. Entrem no mesmo servidor. O endereço padrão é https://wavecove.onrender.com. Cada pessoa usa sua própria conta.
 
 3. Crie um grupo e adicione a outra conta pelo nome de usuário. Selecionem o mesmo grupo e canal para conversar ou entrar na chamada coletiva.
 

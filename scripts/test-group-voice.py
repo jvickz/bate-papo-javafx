@@ -109,7 +109,7 @@ def check_windows(url, jar, host, pages, browser_name):
     with tempfile.TemporaryDirectory(prefix="wavecove-conf-") as classes:
         subprocess.run([java.with_name("javac.exe"), "-encoding", "UTF-8", "-cp", classpath, "-d", classes, source], check=True)
         proc = subprocess.Popen([java, "-cp", classes + os.pathsep + classpath,
-            "br.com.batepapo.client.ConferenceDesktopPeer", url, name, channel, str(len(pages) - 1), browser_name],
+            "br.com.wavecove.client.ConferenceDesktopPeer", url, name, channel, str(len(pages) - 1), browser_name],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         result = queue.Queue()
         def read_output():

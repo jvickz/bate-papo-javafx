@@ -1,4 +1,4 @@
-# Anexos no Wavecove
+# Anexos no Wave Cove
 
 - [x] Transferir JPEG, PNG e MP4 por HTTP autenticado. O WebSocket divulga nome e ID no canal. Revalidar a sessão após ler o arquivo, limitar memória e expirar anexos após 30 minutos.
 - [x] Anunciar o recurso aos clientes. Permitir selecionar e enviar pelo compositor, visualizar fotos na conversa e salvar fotos ou vídeos.

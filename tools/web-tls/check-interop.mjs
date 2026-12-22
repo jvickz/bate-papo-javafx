@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createSecretEngine } from "../../server/src/main/resources/web/secret-engine.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const app = path.resolve(here, "../../Wavecove/app");
+const app = path.resolve(here, "../../Wave Cove/app");
 const packaged = [path.join(app, "client-1.0.0.jar"), path.join(app, "lib", "*")].join(path.delimiter);
 const classes = await fs.mkdtemp(path.join(os.tmpdir(), "wavecove-interop-"));
 const java = name => process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, "bin", name) : name;
@@ -23,7 +23,7 @@ async function checkNativePeer(host) {
     const key = crypto.getRandomValues(new Uint8Array(32));
     const engine = await createSecretEngine({host, room, key});
     const child = spawn(java("java"), ["-cp", [classes, packaged].join(path.delimiter),
-        "br.com.batepapo.client.InteropPeer", host ? "guest" : "host", room],
+        "br.com.wavecove.client.InteropPeer", host ? "guest" : "host", room],
         {stdio: ["pipe", "pipe", "inherit"], windowsHide: true});
     const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]();
     const exit = new Promise((resolve, reject) => {

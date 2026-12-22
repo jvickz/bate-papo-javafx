@@ -3,6 +3,7 @@
 .local/
 dist/
 /Wavecove/
+/Wave Cove/
 .superpowers/
 *.log
 .env

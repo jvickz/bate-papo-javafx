@@ -1,4 +1,4 @@
-package br.com.batepapo.client;
+package br.com.wavecove.client;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;

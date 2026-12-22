@@ -1,6 +1,6 @@
-# Wavecove Web
+# Wave Cove Web
 
-O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wavecove. Abra o site, entre ou crie uma conta. Cada conta tem seu espaço pessoal. Crie um grupo, adicione membros e organize os assuntos em canais. Em **Membros do grupo**, consulte as contas que pertencem ao grupo, inclusive as que estão desconectadas. [Abrir o Wavecove](https://bate-papo-java.onrender.com/)
+O cliente web usa as contas, os canais e a caixa de mensagens privadas do Wave Cove. Abra o site, entre ou crie uma conta. Cada conta tem seu espaço pessoal. Crie um grupo, adicione membros e organize os assuntos em canais. Em **Membros do grupo**, consulte as contas que pertencem ao grupo, inclusive as que estão desconectadas. [Abrir o Wave Cove](https://wavecove.onrender.com/)
 
 Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigos** ou abra a conversa com **Conversar**. Em **Privadas**, use **Anexar imagem** para enviar JPG ou PNG de até 5 MB e 8 megapixels. O destinatário pode ler depois de entrar. Ative **Visualização única** para permitir uma única abertura da imagem pelo destinatário. Crie um canal de texto ou de voz. Na chamada do canal, até seis pessoas podem conversar e compartilhar a tela. Cada pessoa escolhe o que transmitir e quando parar. O aplicativo para Windows também oferece anexos nos canais e compartilhamento de tela em chamadas individuais.
 
@@ -8,13 +8,13 @@ Use **Adicionar amigo** para buscar pelo ID `@usuario`. Salve a conta em **Amigo
 
 1. Na tela inicial do navegador ou do aplicativo Windows, escolha **Sala anônima** e **Criar sala**. Deixe a sala aberta.
 2. Se criou a sala no navegador, copie o link para convidar outra pessoa pelo navegador ou o código para convidá-la pelo aplicativo. Se criou a sala no Windows, copie o código. Envie o convite por um canal de confiança. Quem o receber pode ocupar a segunda vaga.
-3. No navegador, abra o link e confirme a entrada ou escolha a opção de entrar com um convite e cole o código. O mesmo código funciona no Wavecove para Windows 1.13, em **Sala anônima → Entrar com convite**. Os dois clientes devem usar o mesmo servidor.
+3. No navegador, abra o link e confirme a entrada ou escolha a opção de entrar com um convite e cole o código. O mesmo código funciona no Wave Cove para Windows 1.13, em **Sala anônima → Entrar com convite**. Os dois clientes devem usar o mesmo servidor.
 4. Após a conexão, as mensagens passam por um túnel TLS 1.3 entre os participantes. O segredo do convite fica nos dispositivos. No link ele segue no fragmento, depois de `#`. A saída de um participante encerra a sala para ambos. A hospedagem pode observar IPs e horários de conexão.
 5. Com os clientes e o servidor atualizados, use o botão de anexo para enviar JPG ou PNG de até 5 MB e 8 megapixels ou MP4 de até 15 MB pelo mesmo túnel. O navegador exibe as imagens e reproduz os vídeos durante a sessão.
 
 ## Executar em desenvolvimento
 
-No Windows, execute o comando abaixo na pasta do projeto. O script atualiza o JAR e usa o banco de desenvolvimento do Wavecove quando não há um banco externo configurado.
+No Windows, execute o comando abaixo na pasta do projeto. O script atualiza o JAR e usa o banco de desenvolvimento do Wave Cove quando não há um banco externo configurado.
 
 ```powershell
 .\scripts\start-server.ps1
@@ -49,7 +49,7 @@ Para repetir após gerar o JAR, use Python com Playwright instalado e Edge ou Ch
 python scripts/test-web.py --screenshots .local/web-previews
 ```
 
-Para incluir as salas anônimas, acrescente `--desktop-jar Wavecove/app/client-1.0.0.jar` ao comando usando o JAR da distribuição Windows 1.13 e sua pasta `lib` ao lado. O teste abre uma sala a partir de cada cliente, troca mensagens entre o navegador e o aplicativo e verifica o encerramento da sessão. Também verifica a recusa de um convite com uma chave diferente.
+Para incluir as salas anônimas, acrescente `--desktop-jar "Wave Cove/app/client-1.0.0.jar"` ao comando usando o JAR da distribuição Windows 1.13 e sua pasta `lib` ao lado. O teste abre uma sala a partir de cada cliente, troca mensagens entre o navegador e o aplicativo e verifica o encerramento da sessão. Também verifica a recusa de um convite com uma chave diferente.
 
 Essa verificação passou no Edge com o cliente Windows 1.13 sobre o servidor empacotado. O teste conferiu que o texto e a chave do convite ficaram fora dos registros observados no retransmissor.
 

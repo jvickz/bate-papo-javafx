@@ -1,4 +1,4 @@
-"""Exercise the packaged Wavecove web client locally with two real browser sessions.
+"""Exercise the packaged Wave Cove web client locally with two real browser sessions.
 
 Requires Python 3.10+, Playwright for Python, Java 21+, and Edge or Chromium.
 Build the server jar first. Use --screenshots DIR to save the verified screens.
@@ -28,7 +28,7 @@ def java_launcher():
     executable = "java.exe" if os.name == "nt" else "java"
     roots = []
     if os.environ.get("LOCALAPPDATA"):
-        cache = Path(os.environ["LOCALAPPDATA"]) / "BatePapo" / "build-tools"
+        cache = Path(os.environ["LOCALAPPDATA"]) / "WaveCove" / "build-tools"
         roots.extend(sorted(cache.glob("jdk-21*"), reverse=True))
     if os.environ.get("JAVA_HOME"):
         roots.append(Path(os.environ["JAVA_HOME"]))

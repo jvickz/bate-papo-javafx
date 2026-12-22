@@ -16,9 +16,9 @@
 
 Pasta `dist/20261117-094237/`:
 
-- `BatePapo-1.0.0.msi` — 38.330.355 bytes.
-- `BatePapo-Windows-x64.zip` — 37.433.050 bytes.
-- `BatePapo/BatePapo.exe` — executável já extraído.
+- Instalador MSI 1.0.0 — 38.330.355 bytes.
+- Pacote ZIP para Windows x64 — 37.433.050 bytes.
+- `executável portátil` — executável já extraído.
 - `SHA256SUMS.txt` — hashes dos pacotes.
 
 A correção posterior afeta apenas o servidor. O cliente e as bibliotecas incluídos no instalador/ZIP permanecem correspondentes ao código verificado.
@@ -33,9 +33,9 @@ Decisões: quando outra pessoa já ocupou um apelido cuja sessão foi removida, 
 
 ## Publicação
 
-Repositório privado criado: https://github.com/jvickz/bate-papo-javafx
+O repositório foi criado como privado. [Repositório atual](https://github.com/jvickz/wave-cove)
 
-Serviço publicado em **https://bate-papo-java.onrender.com**, no workspace **My Workspace**, plano **free**, região Virginia, uma instância e publicação automática desativada.
+Serviço publicado no workspace **My Workspace**, plano **free**, região Virginia, uma instância e publicação automática desativada.
 
 - Serviço: `srv-dbu51hrm8hqs73e50qgg`; deploy: `dep-dbu51i3m8hqs73e50r90`, estado **live** em 17/11/2026 às 13:05:14 UTC.
 - Commit publicado: `b29d964f9baa71d2dae4bb77b64a848d308dc788`. Alterações seguintes são apenas documentação.

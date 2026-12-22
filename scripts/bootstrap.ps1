@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$toolsDir = Join-Path $env:LOCALAPPDATA 'BatePapo\build-tools'
+$toolsDir = Join-Path $env:LOCALAPPDATA 'WaveCove\build-tools'
 New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
 function Get-VerifiedArchive($Url, $Destination, $Checksum, $Algorithm) {
     if (!(Test-Path -LiteralPath $Destination)) {

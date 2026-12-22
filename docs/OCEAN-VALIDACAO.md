@@ -10,10 +10,10 @@ As capturas normal e mínima (900 × 720) foram inspecionadas. A cena contém ba
 
 ## Publicação e teste real
 
-- Repositório confirmado público: https://github.com/jvickz/bate-papo-javafx.
+- Repositório confirmado público: https://github.com/jvickz/wave-cove.
 - Commit de código: `e3597b167f7d9bc9e9c2bd5fcbf7ed570d5fe10e`.
 - Deploy Render: `dep-dbu6c28ae00c73efuav0`, estado `live` em 17/11/2026 às 14:35:48 UTC, no serviço gratuito existente.
-- Duas janelas do executável empacotado 1.2.0 conectaram a `https://bate-papo-java.onrender.com` por WSS, com apelidos João e Teste 2.
+- Duas janelas do executável empacotado 1.2.0 conectaram ao servidor da época por WSS, com apelidos João e Teste 2.
 - A segunda sessão criou `porto`; catálogo e presença atualizaram. Uma mensagem em `porto`, confirmada pelo servidor, não apareceu na primeira sessão enquanto ela estava em `geral`.
 - A primeira sessão entrou em `porto`; ambas exibiram dois participantes. Uma mensagem de João chegou à segunda janela e a resposta de Teste 2 chegou à primeira. As duas sessões ficaram abertas para continuação manual.
 

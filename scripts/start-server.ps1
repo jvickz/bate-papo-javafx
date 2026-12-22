@@ -14,6 +14,6 @@ try {
     }
     $env:PORT = "$Port"
     if (!$oldBind) { $env:WAVECOVE_BIND_ADDRESS = '127.0.0.1' }
-    & "$env:LOCALAPPDATA\BatePapo\build-tools\jdk-21.0.13+9\bin\java.exe" -jar "$root\server\target\server-1.0.0.jar"
+    & "$env:LOCALAPPDATA\WaveCove\build-tools\jdk-21.0.13+9\bin\java.exe" -jar "$root\server\target\server-1.0.0.jar"
     if ($LASTEXITCODE -ne 0) { throw 'Servidor encerrado com erro.' }
 } finally { $env:WAVECOVE_ACCOUNT_FILE = $oldStore; $env:PORT = $oldPort; $env:WAVECOVE_BIND_ADDRESS = $oldBind }

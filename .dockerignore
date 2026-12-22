@@ -4,6 +4,7 @@
 .superpowers
 dist
 Wavecove
+Wave Cove
 **/target
 .env
 *.log

@@ -12,7 +12,7 @@ Revisão independente encontrou o caso de rascunho entre sessões; corrigido, co
 
 ## Servidor público e executável empacotado
 
-O executável portátil 1.3.0 abriu no Windows com runtime incluído. No servidor `https://bate-papo-java.onrender.com`, uma tentativa com apelido já ocupado foi recusada; **Gerar outro** forneceu um novo apelido e o campo de código permaneceu preenchido. A nova tentativa conectou sem redigitar o código.
+O executável portátil 1.3.0 abriu no Windows com runtime incluído. No servidor da época, uma tentativa com apelido já ocupado foi recusada; **Gerar outro** forneceu um novo apelido e o campo de código permaneceu preenchido. A nova tentativa conectou sem redigitar o código.
 
 A sessão entrou em `porto` e trocou mensagens nos dois sentidos com uma sessão 1.2 já conectada, confirmando compatibilidade com o servidor publicado e o cliente anterior. A janela 1.3 ficou aberta para continuar o teste. Nenhum servidor/protocolo foi alterado e não houve novo deploy ou plano pago.
 
@@ -23,6 +23,6 @@ Esse teste usou sessões no mesmo computador passando pelo servidor público. N�
 MSI e ZIP sincronizados ao workspace original, com SHA-256 conferido:
 
 ```
-2693103614C5B6373953B03DF1C3415972E6F00A95C797275A818DFA541C80FB  BatePapo-1.3.0.msi
-AFFA2BFEAA3F364AE69C37A25AA83DB2926C8F0D0395842E5E048480EA651E95  BatePapo-Windows-x64.zip
+2693103614C5B6373953B03DF1C3415972E6F00A95C797275A818DFA541C80FB  Instalador MSI 1.3.0
+AFFA2BFEAA3F364AE69C37A25AA83DB2926C8F0D0395842E5E048480EA651E95  Pacote ZIP para Windows x64
 ```

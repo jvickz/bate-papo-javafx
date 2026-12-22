@@ -1,9 +1,9 @@
-WAVECOVE 1.17.6 — WINDOWS x64
+WAVE COVE 1.17.7 — WINDOWS x64
 
 1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
-   Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wavecove.cmd.
-   Guarde a pasta Wavecove onde preferir. Nos próximos acessos basta abrir
-   Abrir Wavecove nela. Na pasta do projeto há também o atalho Abrir Wavecove.
+   Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wave Cove.cmd.
+   Guarde a pasta Wave Cove onde preferir. Nos próximos acessos basta abrir
+   Abrir Wave Cove nela. Na pasta do projeto há também o atalho Abrir Wave Cove.
    Mantenha as pastas app e runtime junto com o arquivo de abertura.
    Não precisa instalar Java separadamente.
 
@@ -12,7 +12,7 @@ WAVECOVE 1.17.6 — WINDOWS x64
    Depois use Entrar com esse usuário e senha, inclusive em outro computador.
    Se a conta já estiver aberta em outro computador, saia antes de trocar.
 
-3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wavecove.
+3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wave Cove.
 
 4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Passe o mouse sobre a imagem do grupo para ver o nome. Em Configurações do grupo, o dono pode alterar o nome e a imagem. Em Configurações do canal, use Renomear canal ou Criar canal. Ao criar, escolha Texto ou Voz.
 
@@ -22,7 +22,7 @@ FOTO DE PERFIL
 
 Os grupos aparecem na lateral esquerda com a imagem que o dono escolheu.
 Abra o grupo e use a opção de editar sua imagem no menu de gerenciamento.
-Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial. A lista fica visível e indica quem está online no Wavecove, mesmo em outro canal.
+Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial. A lista fica visível e indica quem está online no Wave Cove, mesmo em outro canal.
 Durante uma chamada, o painel mostra a foto e o nome de quem entrou nela.
 
 Na lateral, clique em Foto de perfil abaixo do seu nome. Escolha uma foto
@@ -108,7 +108,7 @@ O histórico e o rascunho ficam separados por canal durante a sessão,
 somente na memória: até 500 itens por canal, em no máximo 20 canais.
 Trocar de canal preserva esses dados para quando você voltar.
 Sair da conta ou fechar o aplicativo limpa o histórico local dos canais.
-Ao sair, o Wavecove tenta encerrar a sessão no servidor. Se a rede falhar,
+Ao sair, o Wave Cove tenta encerrar a sessão no servidor. Se a rede falhar,
 ele tenta mais uma vez e avisa se não receber confirmação. A sessão remota
 pode permanecer válida até 12 horas após a entrada.
 O servidor guarda os grupos, seus membros e os canais criados.

@@ -1,6 +1,6 @@
-package br.com.batepapo.client;
+package br.com.wavecove.client;
 
-import br.com.batepapo.protocol.Event;
+import br.com.wavecove.protocol.Event;
 import dev.onvoid.webrtc.client.*;
 import javafx.application.Platform;
 import javafx.scene.Scene;
