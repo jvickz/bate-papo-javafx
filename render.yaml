@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: bate-papo-java
+    name: wavecove
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
