@@ -1,0 +1,10 @@
+.git
+.tools
+.local
+.superpowers
+dist
+Wavecove
+Wave Cove
+**/target
+.env
+*.log

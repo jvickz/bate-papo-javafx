@@ -1,0 +1,39 @@
+WAVE COVE 1.17.9 — CONEXÃO PELA INTERNET
+
+Em cada computador Windows x64, extraia Wave-Cove-Windows-x64.zip inteiro
+e clique duas vezes em Abrir Wave Cove.cmd dentro da pasta extraída.
+Java já está incluído.
+
+1. No primeiro acesso, selecione Criar conta, escolha um usuário e uma senha.
+   Nos próximos acessos, use Entrar. O usuário fica reservado para a conta.
+
+2. Entrem no mesmo servidor. O endereço padrão é https://wavecove.onrender.com. Cada pessoa usa sua própria conta.
+
+3. Crie um grupo e adicione a outra conta pelo nome de usuário. Selecionem o mesmo grupo e canal para conversar ou entrar na chamada coletiva.
+
+Para conversar em particular, abra Conversas privadas, digite o nome da
+outra conta e clique em Abrir. O servidor guarda a mensagem para a próxima
+entrada do destinatário, mesmo se ele estiver offline ou em outro canal.
+Esse recurso exige um servidor que ofereça conversas privadas.
+
+Se o nome já foi cadastrado, entre usando a senha original ou cadastre um
+nome diferente. Se o app pedir código da sala, confira a versão instalada.
+
+OUTRA JANELA permite testar com duas sessões neste computador.
+Esse teste não substitui a conversa entre os dois computadores em redes distintas.
+Enter envia; Shift+Enter quebra a linha.
+
+Conversa e recuperação de texto nos canais de grupo
+  O histórico e o rascunho de cada canal ficam separados durante a sessão,
+  somente na memória: até 500 itens por canal, em no máximo 20 canais.
+  Trocar de canal preserva esses dados. Sair da sala ou fechar apaga tudo.
+  Mensagens enviadas durante sua ausência não serão recuperadas.
+  Ao reiniciar, o servidor recupera do banco os grupos, canais e membros.
+
+  Clique com o botão direito para Copiar mensagem ou, nas suas mensagens,
+  Editar novamente. Nas mensagens com falha, use também Recuperar texto.
+  Se já existir um rascunho, o texto recuperado é copiado sem apagá-lo.
+  Não há reenvio automático. Uma Entrega não confirmada pode ter chegado;
+  revise antes de reenviar. Confirmada pelo servidor não significa lida.
+
+Chamadas privadas: veja CHAMADAS-DE-VOZ.txt nesta pasta.

@@ -1,0 +1,11 @@
+**/target/
+.tools/
+.local/
+dist/
+/Wavecove/
+/Wave Cove/
+.superpowers/
+*.log
+.env
+.idea/
+*.iml

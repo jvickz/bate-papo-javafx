@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: wavecove
+    runtime: docker
+    branch: main
+    region: virginia
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: DATABASE_URL
+        fromService:
+          name: wave-cove
+          type: web
+          envVarKey: DATABASE_URL
+      - key: TURN_KEY_ID
+        fromService:
+          name: wave-cove
+          type: web
+          envVarKey: TURN_KEY_ID
+      - key: TURN_API_TOKEN
+        fromService:
+          name: wave-cove
+          type: web
+          envVarKey: TURN_API_TOKEN

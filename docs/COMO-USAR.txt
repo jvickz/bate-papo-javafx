@@ -1,0 +1,122 @@
+WAVE COVE 1.17.9 — WINDOWS x64
+
+1. Se recebeu o instalador MSI, feche a versão anterior, abra o instalador e siga as etapas.
+   Se recebeu um ZIP, extraia tudo e clique duas vezes em Abrir Wave Cove.cmd.
+   Guarde a pasta Wave Cove onde preferir. Nos próximos acessos basta abrir
+   Abrir Wave Cove nela. Na pasta do projeto há também o atalho Abrir Wave Cove.
+   Mantenha as pastas app e runtime junto com o arquivo de abertura.
+   Não precisa instalar Java separadamente.
+
+2. No primeiro acesso, selecione Criar conta. Escolha um nome com 3 a 24
+   letras sem acento, números ou _ e uma senha de 12 a 128 caracteres.
+   Depois use Entrar com esse usuário e senha, inclusive em outro computador.
+   Se a conta já estiver aberta em outro computador, saia antes de trocar.
+
+3. Para conversar com outra pessoa, peça que ela crie a própria conta no Wave Cove.
+
+4. Sua conta tem um espaço pessoal. Para conversar com outras pessoas, crie um grupo e adicione os usuários que poderão entrar. Passe o mouse sobre a imagem do grupo para ver o nome. Em Configurações do grupo, o dono pode alterar o nome e a imagem. Em Configurações do canal, use Renomear canal ou Criar canal. Ao criar, escolha Texto ou Voz.
+
+5. Use um canal de texto para enviar mensagens e arquivos. Em um canal de voz, entre na chamada e clique em Compartilhar tela. Você pode começar sozinho, escolher o monitor e conferir a prévia. Quem entrar depois poderá ver a tela. Até seis pessoas podem participar da chamada.
+
+FOTO DE PERFIL
+
+Os grupos aparecem na lateral esquerda com a imagem que o dono escolheu.
+Abra o grupo e use a opção de editar sua imagem no menu de gerenciamento.
+Em Membros do grupo, cada conta aparece com a foto de perfil ou a inicial. A lista fica visível e indica quem está online no Wave Cove, mesmo em outro canal.
+Durante uma chamada, o painel mostra a foto e o nome de quem entrou nela.
+
+Na lateral, clique em Foto de perfil abaixo do seu nome. Escolha uma foto
+JPG ou PNG de até 8 MB, confira a prévia e clique em Salvar. A foto aparece
+ao lado das suas mensagens nos canais e nas conversas privadas. Para voltar
+a usar sua inicial, abra Foto de perfil, clique em Remover e depois em Salvar.
+
+CONVERSAS PRIVADAS
+
+Para conversar sem conta, abra Sala anônima na tela de entrada. Na Sala da
+Cachoeira, clique em Criar sala e Copiar convite. Envie o código por um
+canal de confiança. A outra pessoa escolhe o mesmo servidor e usa Sala
+anônima, Entrar com convite. Os dois precisam da versão atualizada.
+As mensagens usam criptografia de ponta a ponta. Sair encerra a sala para
+ambos. O servidor pode ver os IPs e os horários das conexões.
+
+Com os clientes e o servidor atualizados, use o botão de anexo para enviar
+JPG ou PNG de até 5 MB e 8 megapixels ou MP4 de até 15 MB. No Windows,
+salve o vídeo para abrir no player. Os anexos da sala usam a mesma
+criptografia das mensagens e ficam disponíveis durante a sessão.
+
+MENSAGENS ENTRE CONTAS
+
+Seu ID é o seu nome de login com @. Clique em Adicionar amigo, digite
+o ID da outra conta e clique em Buscar. Use Adicionar para salvar a
+pessoa em Amigos ou Conversar para abrir a conversa.
+Em Membros do grupo, selecione a conta e use Privado. Escreva a
+mensagem e clique em Enviar. Quando aparecer “Salva”, a mensagem estará
+guardada na conversa. A outra pessoa pode estar offline, desde que ela já
+tenha uma conta nesse servidor.
+
+Na próxima entrada, o número ao lado de Conversas privadas indica quantas
+conversas têm mensagens novas. Abra a conversa para ler e responder. Use
+Carregar anteriores para voltar no histórico. As mensagens privadas ficam
+no banco do servidor mesmo depois que os dois fecharem o aplicativo.
+
+Clique no clipe da conversa privada para enviar uma imagem JPG ou PNG de até
+5 MB e 8 megapixels. Marque Visualização única antes de enviar para permitir
+uma só abertura pelo destinatário. A foto fica guardada até lá. Cancelar
+antes de confirmar preserva a abertura. Se a conexão cair após a confirmação,
+a foto pode ser consumida antes de aparecer. É possível capturar a tela.
+
+CONVERSAS NOS CANAIS DE GRUPO
+
+Use ⋯ → Responder para citar uma mensagem. Digite sua resposta e envie.
+Cancelar a citação preserva o que você escreveu. O limite de 2000 caracteres
+inclui a citação. Ela é enviada como parte da sua mensagem.
+
+Selecione alguém em Membros do grupo e clique em Mencionar para inserir
+@usuario no rascunho. Os participantes daquele canal recebem a mensagem.
+
+Use Buscar ou Ctrl+F para procurar texto, @usuário ou nome de arquivo entre
+as mensagens que você recebeu no canal. Anterior e Próxima percorrem os
+resultados. Esc fecha a busca.
+
+FOTOS E VÍDEOS
+
+No canal, clique no clipe ao lado do campo de mensagem para enviar uma foto JPG/PNG de até 5 MB e
+8 megapixels ou um vídeo MP4 de até 15 MB. A outra pessoa pode usar
+Ver foto, Salvar foto ou Baixar vídeo. Abra o vídeo salvo no Windows.
+Os anexos ficam disponíveis por até 30 minutos e somem se o servidor reiniciar.
+
+Enter envia. Shift+Enter quebra a linha.
+O contador mostra o limite de 2000 caracteres por mensagem.
+Enquanto você lê mensagens antigas, as novas não puxam a tela para baixo.
+Use o botão de novas mensagens para voltar ao fim da conversa.
+O cenário anima automaticamente e acompanha a preferência de movimento do Windows. Minimizar a janela pausa o desenho.
+“Enviada” confirma que o servidor recebeu a mensagem do canal.
+Entrega não confirmada significa que a mensagem pode ter chegado.
+
+Clique com o botão direito em uma mensagem para Copiar mensagem.
+Nos seus envios, use ⋯ → Apagar mensagem… e confirme em Apagar.
+Isso remove o texto ou anexo do canal para participantes na versão 1.8.
+Arquivos já salvos ficam no computador de quem os baixou.
+Em uma mensagem sua, Editar novamente recupera o texto para revisão.
+Mensagens com falha também oferecem Recuperar texto. Se você já estiver
+escrevendo, o texto recuperado será copiado, preservando seu rascunho.
+Nada é reenviado automaticamente; revise antes de decidir enviar de novo.
+
+O servidor autentica cada conta. A conexão com o servidor online usa HTTPS/WSS. O servidor processa o texto das conversas.
+
+O histórico e o rascunho ficam separados por canal durante a sessão,
+somente na memória: até 500 itens por canal, em no máximo 20 canais.
+Trocar de canal preserva esses dados para quando você voltar.
+Sair da conta ou fechar o aplicativo limpa o histórico local dos canais.
+Ao sair, o Wave Cove tenta encerrar a sessão no servidor. Se a rede falhar,
+ele tenta mais uma vez e avisa se não receber confirmação. A sessão remota
+pode permanecer válida até 12 horas após a entrada.
+O servidor guarda os grupos, seus membros e os canais criados.
+
+O programa precisa de um servidor publicado para conversar pela internet.
+localhost serve apenas para testes no mesmo computador.
+Para testar com outra pessoa, veja CONEXAO-ONLINE.txt.
+
+Código-fonte, compilação e publicação: README.md na pasta do projeto.
+
+Chamadas privadas: veja CHAMADAS-DE-VOZ.txt nesta pasta.

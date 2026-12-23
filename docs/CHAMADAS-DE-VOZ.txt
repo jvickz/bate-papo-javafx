@@ -1,0 +1,58 @@
+WAVE COVE 1.17 — CHAMADAS
+
+CHAMADA DO CANAL
+
+Escolha um canal de voz do grupo e clique em Entrar na chamada.
+Você pode começar sozinho. Clique em Compartilhar tela, escolha a fonte
+e confira a prévia. Quem entrar depois poderá ver a sua tela. Se todos os
+outros saírem, a transmissão continua disponível para quem voltar.
+Parar compartilhamento mantém a chamada por voz. Sair encerra a transmissão.
+
+CHAMADA PRIVADA
+
+Para conversar por voz, os dois participantes precisam usar o Wave Cove 1.7 ou posterior, entrar com suas próprias contas e escolher o mesmo canal. O servidor precisa ter o serviço de voz configurado.
+
+1. Em Membros do grupo, selecione a outra pessoa e use Ligar.
+2. A outra pessoa verá quem está ligando e poderá aceitar ou recusar.
+3. O microfone só abre após o aceite. Aguarde o estado de chamada conectada.
+4. Silenciar interrompe o envio do seu microfone; você continua ouvindo.
+5. Encerrar termina a chamada. Sair, trocar de canal ou perder a conexão
+   também encerra o áudio. A reconexão do chat não religa automaticamente.
+
+O Wave Cove toca enquanto aguarda resposta e emite um som curto ao encerrar.
+
+Use fones para evitar retorno de áudio. São usados o microfone e a saída
+padrão do Windows. Se precisar trocar, selecione o dispositivo no Windows
+e inicie uma nova chamada. O aplicativo não grava as chamadas.
+
+Sem resposta em 30 segundos, a chamada expira. Se a conexão de áudio não
+for estabelecida, uma mensagem explica a falha. Uma pessoa só participa
+de uma chamada por vez. A chamada tem limite de 55 minutos nesta versão;
+após esse tempo é possível ligar novamente.
+
+Se a voz estiver indisponível no servidor, o proprietário pode verificar a configuração TURN.
+Se o computador não conseguir carregar o componente de voz e tela, o chat de texto continua funcionando.
+
+COMPARTILHAR UM MONITOR
+
+Os dois participantes precisam usar a versão 1.8 ou posterior. Durante a chamada
+conectada, clique em Compartilhar tela, escolha o monitor e confirme em
+Compartilhar. Tudo o que aparecer nesse monitor ficará visível à outra pessoa.
+Ela pode clicar em Ver tela de…, usar Tamanho original para ler detalhes
+ou F11 para alternar a tela cheia. A resolução se adapta à conexão.
+
+No Wave Cove 1.8.1 ou posterior para Windows 11, marque Incluir áudio do
+computador antes de confirmar se quiser transmitir o som dos outros aplicativos.
+Na versão 1.9, quem assiste pode ativar Ouvir áudio da tela na janela de
+compartilhamento. O botão começa desligado e fechar a janela interrompe esse som.
+Silenciar controla o microfone.
+Parar compartilhamento encerra a imagem e o som do computador e mantém a voz.
+
+Para o proprietário: veja docs/VOICE-SETUP.md no código-fonte.
+As chaves do provedor ficam no servidor; nunca no instalador, no código
+público ou na conversa. O aplicativo usa credenciais temporárias de relay.
+
+Teste entre redes: uma pessoa em cada computador Windows, em conexões
+distintas, fala e escuta nos dois sentidos. Verifique também recusa,
+silenciar e encerrar. Um teste de duas janelas no mesmo computador não
+substitui essa verificação de microfone, áudio e conectividade externa.
