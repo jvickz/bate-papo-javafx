@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wave Cove · Conversas no navegador e no Windows</title>
+  <meta name="description" content="Converse a dois sem cadastro ou crie uma conta para reunir seu grupo em canais de texto e voz. Compartilhe a tela e envie fotos de visualização única.">
+  <meta name="theme-color" content="#091827">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:title" content="Wave Cove · Da conversa a dois à chamada em grupo">
+  <meta property="og:description" content="Uma sala por convite, sem cadastro. Com uma conta, canais de voz, tela compartilhada e fotos de visualização única.">
+  <meta property="og:image" content="https://jvickz.github.io/wave-cove/media/capa.png">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:alt" content="Wave Cove. Da conversa a dois à chamada em grupo. Farol em pixel art ao pôr do sol.">
+  <meta property="og:url" content="https://jvickz.github.io/wave-cove/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="media/wave.png">
+  <link rel="stylesheet" href="estilo.css">
+  <script defer src="farol.js"></script>
+  <script defer src="pagina.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.7.4-1.2.7-1.5-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.2-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.9 11.9 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.6.2 2.9.1 3.2a4.6 4.6 0 0 1 1.2 3.2c0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .5Z"/></symbol>
+  <symbol id="sair" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.5Z" fill="currentColor"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8m-8-10 4-4 4 4m-4-3v6"/></symbol>
+  <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 4-4 3 3 5-6 5 6"/><circle cx="8.5" cy="9" r="1.5"/></symbol>
+  <symbol id="hash" viewBox="0 0 24 24"><path d="M10 3 6 21M18 3l-4 18M4 8h17M3 16h17"/></symbol>
+</svg>
+<a class="skip" href="#inicio">Ir para o conteúdo</a>
+<div class="mar">
+  <canvas id="farol" aria-hidden="true"></canvas>
+  <header class="bound">
+    <a href="#inicio" class="brand"><img src="media/wave.png" width="44" height="44" alt="">Wave Cove</a>
+    <nav aria-label="Navegação principal">
+      <a href="#recursos">Recursos</a><a href="#duvidas">Dúvidas</a>
+      <a class="repo" href="https://github.com/jvickz/wave-cove"><svg aria-hidden="true"><use href="#github"/></svg>GitHub<svg class="sm" aria-hidden="true"><use href="#sair"/></svg></a>
+    </nav>
+  </header>
+  <section id="inicio" class="bound hero" aria-labelledby="titulo">
+    <h1 id="titulo">Uma conversa<br><em>sem login?</em></h1>
+    <p>Crie uma sala para duas pessoas e envie o convite. Com uma conta, reúna a turma em canais de voz e compartilhe sua tela.</p>
+    <div class="actions">
+      <a class="btn main" href="https://wavecove.onrender.com/">Abrir no navegador <svg aria-hidden="true"><use href="#sair"/></svg></a>
+      <a class="btn" href="https://github.com/jvickz/wave-cove/releases/latest/download/Wave-Cove-Windows-x64.zip"><svg aria-hidden="true"><use href="#windows"/></svg>Baixar para Windows</a>
+    </div>
+    <a id="assistir" href="media/wave-cove.mp4" aria-haspopup="dialog"><span><svg aria-hidden="true"><use href="#play"/></svg></span>Ver apresentação <small>1:06</small></a>
+  </section>
+  <button hidden id="pausa" type="button" aria-label="Pausar animação" title="Pausar animação"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
+</div>
+<main class="bound">
+  <section id="recursos">
+    <div class="eyebrow">Por dentro do Wave Cove</div>
+    <h2>Do convite à chamada de voz.</h2>
+    <div class="demo">
+      <div id="opcoes">
+        <details open data-tela="cachoeira" data-alt="Duas pessoas trocam mensagens sobre uma ideia diante da cachoeira em pixel art.">
+          <summary><svg aria-hidden="true"><use href="#lock"/></svg>Sala da Cachoeira</summary>
+          <p>Na tela inicial, escolha <strong>Sala anônima</strong> e crie um convite. Só cabem duas pessoas. Mensagens, fotos e vídeos nessa sala usam criptografia de ponta a ponta. O histórico dura só enquanto a sala estiver aberta.</p>
+        </details>
+        <details data-tela="voz" data-alt="Caio e Marina estão na chamada do canal Reunião, com o controle Compartilhar tela disponível.">
+          <summary><svg aria-hidden="true"><use href="#screen"/></svg>Voz e compartilhamento de tela</summary>
+          <p>Entre em um canal de voz com até seis pessoas. Selecione <strong>Compartilhar tela</strong> para mostrar o que está fazendo, seja no navegador ou no aplicativo para Windows.</p>
+        </details>
+        <details data-tela="privado" data-alt="Conversa privada em que Marina recebe uma foto de Caio com o botão Abrir imagem uma vez.">
+          <summary><svg aria-hidden="true"><use href="#photo"/></svg>Fotos de visualização única</summary>
+          <p>Na conversa privada com conta, marque <strong>Visualização única</strong> ao anexar uma foto. Ela fica disponível até a primeira abertura. A opção permite abrir a imagem uma vez e não impede capturas de tela.</p>
+        </details>
+        <details data-tela="canal" data-alt="Grupo Estúdio Maré aberto no canal design, com canais separados para ideias e reunião.">
+          <summary><svg aria-hidden="true"><use href="#hash"/></svg>Grupos e canais</summary>
+          <p>Crie uma conta e convide a turma para o seu grupo. Separe os assuntos em canais de texto e escolha um canal de voz para as reuniões. O mesmo login funciona no Windows e na web.</p>
+        </details>
+      </div>
+      <figure><img id="tela" width="1200" height="760" src="media/cachoeira.png" loading="lazy" alt="Duas pessoas trocam mensagens sobre uma ideia diante da cachoeira em pixel art."></figure>
+    </div>
+  </section>
+  <section id="duvidas">
+    <div><div class="eyebrow">Antes de entrar</div><h2>Dúvidas frequentes</h2></div>
+    <div>
+      <details><summary>Preciso de uma conta?</summary><p>Para conversar a dois, use a Sala da Cachoeira sem cadastro. Para criar grupos, entrar em canais, falar por voz ou guardar o histórico das conversas privadas, crie uma conta.</p></details>
+      <details><summary>O que fica salvo depois da conversa?</summary><p>O Wave Cove não mantém o histórico da Sala da Cachoeira quando a sessão acaba. Quem participa pode guardar uma cópia do que recebeu. Nas mensagens privadas com conta, o servidor mantém o histórico para você acessar depois.</p></details>
+      <details><summary>Como abro o aplicativo no Windows?</summary><p>Baixe o ZIP para Windows de 64 bits, use <strong>Extrair tudo</strong> e abra <strong>Abrir Wave Cove.cmd</strong> dentro da pasta extraída. O pacote já inclui o Java. Você também pode <a href="https://wavecove.onrender.com/">usar o navegador</a>.</p></details>
+      <details><summary>Por que a primeira conexão pode demorar?</summary><p>Quando o servidor gratuito fica um tempo sem uso, ele entra em repouso. A primeira conexão pode levar cerca de um minuto para abrir o aplicativo. Aguarde com a aba aberta.</p></details>
+    </div>
+  </section>
+</main>
+<footer class="bound"><a class="brand" href="#inicio"><img src="media/wave.png" width="36" height="36" alt="">Wave Cove</a><a href="https://github.com/jvickz">Projeto de @jvickz</a></footer>
+<dialog aria-labelledby="filme">
+  <div class="bar"><strong id="filme">Conheça o Wave Cove</strong><button type="button" aria-label="Fechar vídeo" class="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+  <video preload="none" playsinline controls poster="media/capa.png" aria-label="Apresentação do Wave Cove com locução em português"><track kind="captions" srclang="pt-BR" label="Português (Brasil)" default></video>
+</dialog>
+</body>
+</html>
