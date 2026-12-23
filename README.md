@@ -1,5 +1,11 @@
 # Wave Cove para navegador e Windows
 
+[![Wave Cove · Da conversa a dois à chamada em grupo. Clique para assistir ao vídeo.](https://jvickz.github.io/wave-cove/media/capa.png)](https://jvickz.github.io/wave-cove/media/wave-cove.mp4)
+
+[**Conheça o Wave Cove**](https://jvickz.github.io/wave-cove/) · [Assistir à apresentação (1 min 06 s)](https://jvickz.github.io/wave-cove/media/wave-cove.mp4) · [Legendas em português](https://github.com/jvickz/wave-cove/blob/gh-pages/media/legendas.vtt) · [Baixar para Windows x64](https://github.com/jvickz/wave-cove/releases/latest/download/Wave-Cove-Windows-x64.zip)
+
+Na **Sala da Cachoeira**, duas pessoas conversam por convite, sem criar conta. Mensagens, fotos e vídeos nessa sala têm criptografia de ponta a ponta. Com uma conta, você pode criar grupos, conversar por voz, compartilhar a tela e enviar fotos de visualização única no privado.
+
 Abra o [Wave Cove Web](https://wavecove.onrender.com/) para entrar com a mesma conta, conversar nos canais e acessar mensagens privadas. O servidor entrega a página e a API na mesma origem. Para executar localmente e consultar a análise de arquitetura, privacidade e operação, veja o [guia do cliente web](docs/WEB-E-ANALISE.md).
 
 Aplicativo JavaFX em português com grupos privados e canais em tempo real e conversas privadas com texto e imagens. As mensagens privadas ficam no servidor para que o destinatário possa lê-las depois de entrar.
